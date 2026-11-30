@@ -11,7 +11,7 @@
 //   · v2.5.2 방면 형식은 실제 계산과 같은 규칙(shared DIR_RE — 마지막 '-' 뒤)으로 셈 · 노선별 '종착이 역 이름이 아닌 줄'(oddDest, 예: '-2') 개수와 예 한 줄
 //   · v2.6.0 환승 지하철(첫 탑승이 아닌 지하철) 실시간: 하루 몫 SEOUL_SUBWAY_MID_DAILY_CAP(비우면 300, 0이면 끔 — 전체 900건 안에서, 외부 DB 날짜별 카운터 —
 //     midBudget.js, v2.7.0 중간 환승 버스도 같은 것을 씀) · 같은 역은 1분 안에 받은 값을 다시 씀(사용자끼리 나눔) ·
-//     부를지는 midLive.js가 정함(출발했어요! 뒤 · 기기가 알려 준 한 곳 · 예정 탑승 ±15분)
+//     부를지는 midLive.js가 정함(출발했어요! 뒤 · 기기가 알려 준 한 곳 · 예정 탑승 20분 전 ~ 15분 뒤, v2.8.1)
 import { DIR_RE, LIVE_LINES, liveLine, oddDest, parseOffLines, parseSubwayArrivals, rowEta, stationKey, subwayStatus } from '../../../shared/subwayArrivals.js';
 import { seoulParts } from '../../../shared/time.js';
 import { MID_DEFAULT_CAP, MID_REUSE_SEC, createMidBudget, parseMidCap } from './midBudget.js';

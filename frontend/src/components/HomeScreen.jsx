@@ -143,7 +143,7 @@ function midPart(m) {
   const t = MID_TEXT[m?.kind];
   if (!t) return null;
   if (m.source === 'seoul' || m.source === 'gyeonggi') return t.has(m) ? t.live(m) : `${t.name} 도착 정보 없음(배차로 예상)`;
-  if (m.source === 'skip') return m.reason === 'not-yet' ? `${t.name} 실시간은 탑승 15분 전부터` : null;
+  if (m.source === 'skip') return m.reason === 'not-yet' ? `${t.name} 실시간은 탑승 20분 전부터` : null; // v2.8.1 15 → 20분
   if (m.source === 'nodata') return MID_NONE.has(m.reason) ? `${t.name} 실시간 없음(배차로 예상)` : `${t.name} 도착 정보 없음(배차로 예상)`;
   if (m.source === 'off' || m.source === 'sample') return null;
   return `${t.name} 실시간 못 받음(배차로 예상)`; // error · cap(오늘 환승 몫 · 전체 상한 · 서울시 보호선) · quota

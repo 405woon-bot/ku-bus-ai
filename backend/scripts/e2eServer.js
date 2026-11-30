@@ -81,7 +81,7 @@ for (const id of ['e2e-gg-live', 'e2e-gg-later']) {
   store8801.update(id, (u) => { u.transit = { mode: 'transit', origin: { name: '수원역', kind: 'stop' }, route: ggRoute, savedAt: now().toISOString(), retry: null }; });
 }
 // v2.6.0 환승 지하철: 월 09:00 수업 · 예시 경로(2호선 → 4호선 → 171) · 07:40 출발 기록(실서비스에서는 [출발했어요!]로만 생김 — e2e라 미리 넣어 둠)
-//   표준 계산: 2호선 07:48 탑승 → 08:06 내림 → 4호선(동대문역사문화공원) 08:12 도착 · 08:16 예정 탑승 → 08:01 ~ 08:31에 환승 지하철 실시간
+//   표준 계산: 2호선 07:48 탑승 → 08:06 내림 → 4호선(동대문역사문화공원) 08:12 도착 · 08:16 예정 탑승 → 07:56 ~ 08:31에 환승 지하철 실시간(v2.8.1 — 그 전 08:01부터)
 const midRoute = parseOdsayResult(odsayResponse).paths[0];
 const midClass = { id: 'e2eMid', name: '자료구조', day: 0, start: '09:00', end: '10:15', building: '미래관', room: '301' };
 store8801.update('e2e-mid', (u) => {
@@ -90,7 +90,7 @@ store8801.update('e2e-mid', (u) => {
   u.departure = { key: arrivalKey(seoulParts(now()).dateKey, midClass), at: new Date(now().getTime() - 30 * 60_000).toISOString(), departMin: 7 * 60 + 40, routeKey: routeKey(midRoute) };
 });
 // v2.7.0 환승 버스: 월 09:30 수업 · 예시 경로(2호선 → 환승 버스 → 171 정릉시장) · 07:40 출발 기록(e2e라 미리 넣어 둠)
-//   표준 계산: 2호선 07:48 탑승 → 08:03 내림 → 환승 버스 정류장 08:10 도착 · 08:14 예정 탑승 → 07:59 ~ 08:29에 환승 버스 실시간
+//   표준 계산: 2호선 07:48 탑승 → 08:03 내림 → 환승 버스 정류장 08:10 도착 · 08:14 예정 탑승 → 07:54 ~ 08:29에 환승 버스 실시간(v2.8.1 — 그 전 07:59부터)
 const midBusClass = { id: 'e2eMidBus', name: '운영체제', day: 0, start: '09:30', end: '10:45', building: '미래관', room: '302' };
 const midBusRoute = (busLeg) => {
   const r = JSON.parse(JSON.stringify(SAMPLE_ODSAY_MIDBUS));

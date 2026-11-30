@@ -21,7 +21,7 @@
 //   이름 검색 목록에서 고를 때는 번호 + 100m에 이름까지 같아야 함(주변 목록 없이는 '같은 번호의 다른 정류장이 근처에 있는지' 확인할 수 없어서 이름으로 메움).
 //   주변 정류소가 실패하고 이름 검색에서도 못 찾으면 '못 찾음(1일)'이 아니라 '실패'로 두고 다시 판단 — 실패가 이어지면 10 → 20 → 40 → 60분 간격.
 //   기다리는 시간(경로 계산 4초 · 확인 도구 5초)과 같은 판단 안에서 주변 정류소를 다시 부르지 않는 것은 그대로
-// v2.7.0 환승 버스(경기도 정류장) — '출발했어요!' 뒤 · 다음 탈 환승 버스 · 탈 때 ±15분일 때만(midLive.js) 같은 판단 · 같은 도착 정보로.
+// v2.7.0 환승 버스(경기도 정류장) — '출발했어요!' 뒤 · 다음 탈 환승 버스 · 탈 때 20분 전 ~ 15분 뒤(v2.8.1)일 때만(midLive.js) 같은 판단 · 같은 도착 정보로.
 //   하루 몫 GYEONGGI_BUS_MID_DAILY_CAP(비우면 150 · 0이면 끔 — 도착 정보 900 안에서, 외부 DB 날짜별 카운터) · 같은 정류장은 60초 안에 받은 값을 다시 씀 ·
 //   개수는 첫 버스(live)와 따로(health mid)
 import { seoulParts } from '../../../shared/time.js';
@@ -411,7 +411,7 @@ export function createGyeonggiBusService({ env = process.env, kv = null, fetchIm
     return buses;
   }
   /**
-   * v2.7.0 환승 버스(쓸 수 있는 경기도 정류장)의 도착 — midLive.js가 '출발했어요!' 뒤 · 탈 때 ±15분 · 한 곳일 때만 부름.
+   * v2.7.0 환승 버스(쓸 수 있는 경기도 정류장)의 도착 — midLive.js가 '출발했어요!' 뒤 · 탈 때 20분 전 ~ 15분 뒤(v2.8.1) · 한 곳일 때만 부름.
    *   60초 안에 받은 값(첫 버스가 받은 값 포함)은 몫을 쓰지 않고 다시 씀 · 하루 몫을 다 쓰면 부르지 않음(source 'cap' · reason 'mid-cap') ·
    *   도착 정보 하루 상한(900) · 한도 초과는 지금처럼(get이 막음). 개수는 midLive.js가 noteMid로(첫 버스 live와 따로)
    */
@@ -540,7 +540,7 @@ export function createGyeonggiBusService({ env = process.env, kv = null, fetchIm
     health() {
       roll();
       return {
-        keyConfigured: Boolean(raw), stage: 'G2', use: '출발지 첫 버스가 경기도 정류장이면 출발 30분 전부터 · 출발했어요! 뒤 환승 버스가 경기도 정류장이면 탈 때 15분 전부터 경기도 도착 정보(+ 확인 도구)', cap, cacheSec,
+        keyConfigured: Boolean(raw), stage: 'G2', use: '출발지 첫 버스가 경기도 정류장이면 출발 30분 전부터 · 출발했어요! 뒤 환승 버스가 경기도 정류장이면 탈 때 20분 전부터 경기도 도착 정보(+ 확인 도구)', cap, cacheSec,
         callsToday: { ...state.calls }, quotaToday: Object.values(state.quota).includes(today()), capReached: state.calls.arrival >= cap,
         lastOkAt: iso(state.lastOkAt), lastError: state.lastError && { ...state.lastError, at: iso(state.lastError.at) },
         // 판단 결과 개수(서버가 켜진 뒤 · 정류장 이름 · ID 없음) · 오늘 첫 버스 도착 정보를 쓴 횟수

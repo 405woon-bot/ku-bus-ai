@@ -762,7 +762,7 @@ with sync_playwright() as p:
     ggt = flat(ggs.inner_text()); ggrow = flat(ggs.locator('xpath=ancestor::*[.//text()[contains(., "경기도 버스")]][1]').inner_text())
     sub_y = pg.get_by_test_id('subway-status').bounding_box()['y']; gg_y = ggs.bounding_box()['y']
     check("[v2.5.0] 설정 · 데이터 연결: '경기도 버스' 줄(실시간 지하철 바로 아래) · 연결됨 · 오늘 N회 · 출발 30분 전부터 · 하루 900회 상한",
-          re.fullmatch(r'연결됨 · 오늘 \d+회', ggt) is not None and gg_y > sub_y and '출발지 첫 버스가 경기도 정류장이면 출발 30분 전부터, 출발했어요! 뒤 환승 버스가 경기도 정류장이면 탈 때 15분 전부터 경기도 도착 정보를 받아요(하루 900회 상한 · 환승 버스는 그중 150회까지).' in ggrow,
+          re.fullmatch(r'연결됨 · 오늘 \d+회', ggt) is not None and gg_y > sub_y and '출발지 첫 버스가 경기도 정류장이면 출발 30분 전부터, 출발했어요! 뒤 환승 버스가 경기도 정류장이면 탈 때 20분 전부터 경기도 도착 정보를 받아요(하루 900회 상한 · 환승 버스는 그중 150회까지).' in ggrow,
           f'{ggt} / {ggrow[:160]}')
     pg.get_by_test_id('gyeonggi-status').scroll_into_view_if_needed(); pg.wait_for_timeout(200)
     pg.screenshot(path=str(OUT / 'live_iphone13_gyeonggi_settings.png'))
@@ -803,6 +803,12 @@ with sync_playwright() as p:
     check('[v2.6.0] 환승 지하철: 알려 주지 않으면 부르지 않음(mid 없음 · 환승 지하철 호출 0) → 다음 탈 4호선(08:12 도착 예상)을 알려 주면 그 한 곳만(동대문역사문화공원 · 예시 열차)',
           'mid' not in l0 and hm1['callsToday'] == hm0['callsToday'] == 0 and m1.get('source') == 'seoul' and m1.get('i') == 3 and m1.get('line') == '4호선'
           and m1.get('station') == '동대문역사문화공원' and len(m1.get('trains') or []) >= 1, json.dumps(m1, ensure_ascii=False)[:300])
+    # v2.8.1 기기가 알려 준 탑승 예정을 서버 표준값으로 바꾸지 않음: 07:50 도착 + 4분 = 07:54(표준값 08:16보다 22분 이름 — 앞 구간 차가 빨리 온 날)
+    #   → 창 07:34 ~ 08:09(지금 08:10 넘어 지남) · v2.8.0은 08:16으로 바꿔(clamped) 지금 불렀음
+    m2 = (api(cm, 8801, 'e2e-mid', 'GET', '/api/transit/live?next=3&at=470').get('mid') or {})
+    hm1b = api(cm, 8801, 'x', 'GET', '/api/health')['seoulSubway']['mid']
+    check('[v2.8.1] 서버 기준 = 화면의 탑승 예정(07:54)이 서버 표준값(08:16)보다 22분 일러도 그대로 · 창(20분 전 ~ 15분 뒤)이 지나면 부르지 않음 · 바꾼 수(clamped) 0',
+          m2.get('source') == 'skip' and m2.get('reason') == 'passed' and m2.get('i') == 3 and hm1b['clamped'] == 0 and hm1b['skipped']['passed'] >= 1, f"{json.dumps(m2, ensure_ascii=False)[:160]} / clamped {hm1b['clamped']}")
     pg = cm.new_page(); errs = []
     pg.on('pageerror', lambda e: errs.append(str(e)))
     pg.clock.install(time=sm); pg.goto('http://localhost:8801/')
@@ -823,11 +829,28 @@ with sync_playwright() as p:
     hm2 = api(cm, 8801, 'x', 'GET', '/api/health')['seoulSubway']['mid']; mdump = json.dumps(hm2, ensure_ascii=False)
     check('[v2.6.0] /api/health seoulSubway.mid: 하루 몫 300 · 1분 다시 쓰기 · 부른 수 · 받은 수 · 다 쓰지 않음 · 역 · 노선 이름 없음',
           hm2['cap'] == 300 and hm2['reuseSec'] == 60 and hm2['callsToday'] >= 1 and hm2['used'] >= 1 and hm2['capReached'] is False and '동대문' not in mdump and '4호선' not in mdump, mdump[:300])
+    # v2.8.1 서버가 '아직 창 전'(not-yet)이라고 답하는 동안(화면 시각 08:05 · 서버 답을 not-yet으로 바꿔 줌): 출처 줄 '환승 지하철 실시간은 탑승 20분 전부터' ·
+    #   4호선 줄은 예상(배차 간격 예상 · 실시간 아님)
+    def notyet(route):
+        r = route.fetch(); j = r.json()
+        if j.get('mid'): j['mid'] = {**j['mid'], 'source': 'skip', 'reason': 'not-yet', 'trains': []}
+        route.fulfill(response=r, json=j)
+    p3 = cm.new_page(); errs3 = []
+    p3.on('pageerror', lambda e: errs3.append(str(e)))
+    p3.route('**/api/transit/live*', notyet)
+    p3.clock.install(time=sm.replace(hour=8, minute=5, second=0, microsecond=0)); p3.goto('http://localhost:8801/')
+    p3.wait_for_function("() => (document.querySelector('[data-testid=\"data-line\"]')?.innerText || '').includes('탑승 20분 전부터')", timeout=15000)
+    dl3 = flat(p3.get_by_test_id('data-line').inner_text()); r4n = flat(p3.get_by_test_id('transit-route').locator('li[data-kind="subway"]').nth(1).inner_text())
+    src3 = p3.get_by_test_id('depart-next-src')
+    check("[v2.8.1] 창 전(not-yet): 출처 줄 '환승 지하철 실시간은 탑승 20분 전부터' · 4호선 줄 08:16 탑승 예상(배차 간격 예상 아님) · 이동 중 카드도 예상",
+          '07:40 출발 기준 · 환승 지하철 실시간은 탑승 20분 전부터 ·' in dl3 and '15분' not in dl3 and re.search(r'08:16 탑승 예상', r4n) is not None and '배차 간격' not in r4n and '실시간' not in r4n
+          and src3.get_attribute('data-src') == 'std' and flat(src3.inner_text()) == '예상' and not errs3, f'{dl3} / {r4n} / {str(errs3)[:80]}')
+    p3.close()
     pg.get_by_role('link', name='설정').first.click()
     pg.get_by_text('데이터 · 서버 연결').wait_for(timeout=5000)
     sbrow = flat(pg.get_by_test_id('subway-status').locator('xpath=..').inner_text())
-    check("[v2.6.0] 설정 '실시간 지하철' 설명: 첫 지하철은 출발 30분 전부터 · 환승 지하철은 출발했어요! 뒤 탈 때 15분 전부터 · 하루 900회 · 환승 지하철 300회",
-          '환승 경로의 첫 지하철은 출발 30분 전부터, 환승 지하철은 출발했어요! 뒤 탈 때 15분 전부터 받아요(하루 900회 상한 · 환승 지하철은 그중 300회까지).' in sbrow, sbrow[:200])
+    check("[v2.6.0] 설정 '실시간 지하철' 설명: 첫 지하철은 출발 30분 전부터 · 환승 지하철은 출발했어요! 뒤 탈 때 20분 전부터(v2.8.1) · 하루 900회 · 환승 지하철 300회",
+          '환승 경로의 첫 지하철은 출발 30분 전부터, 환승 지하철은 출발했어요! 뒤 탈 때 20분 전부터 받아요(하루 900회 상한 · 환승 지하철은 그중 300회까지).' in sbrow, sbrow[:200])
     # [잘못 눌렀어요] 바로 뒤(다음 갱신 전): 남아 있는 환승 지하철 값은 말하지도 · 계산에 쓰지도 않음
     pg.evaluate("location.hash = '#home'"); pg.get_by_test_id('depart-undo').wait_for(timeout=5000)
     pg.get_by_test_id('depart-undo').click(); pg.get_by_test_id('depart-undo-yes').click()
@@ -873,8 +896,8 @@ with sync_playwright() as p:
     pg.get_by_role('link', name='설정').first.click()
     pg.get_by_text('데이터 · 서버 연결').wait_for(timeout=5000)
     srow = flat(pg.get_by_text('실시간 데이터', exact=True).first.locator('xpath=../..').inner_text())
-    check("[v2.7.0] 설정 '실시간 데이터' 설명: 출발했어요! 뒤 다음 탈 환승 지하철 · 버스를 탈 때 15분 전부터 · 서울시 정류장 환승 버스 하루 100회",
-          '출발했어요! 뒤에는 다음 탈 환승 지하철 · 버스를 탈 때 15분 전부터 받아요(서울시 정류장 환승 버스는 하루 100회까지).' in srow, srow[:240])
+    check("[v2.7.0] 설정 '실시간 데이터' 설명: 출발했어요! 뒤 다음 탈 환승 지하철 · 버스를 탈 때 20분 전부터(v2.8.1) · 서울시 정류장 환승 버스 하루 100회",
+          '출발했어요! 뒤에는 다음 탈 환승 지하철 · 버스를 탈 때 20분 전부터 받아요(서울시 정류장 환승 버스는 하루 100회까지).' in srow, srow[:240])
     cb.close()
     # 경기도 정류장(수원역 7770): 처음이면 그 정류장 판단 중(최대 한 번 — 30일 보관) → 판단 뒤 경기도 도착 정보
     cgx = context(b, p, 8801, 'e2e-midgg', **p.devices['iPhone 13'])
@@ -899,8 +922,8 @@ with sync_playwright() as p:
     pg.get_by_role('link', name='설정').first.click()
     pg.get_by_text('데이터 · 서버 연결').wait_for(timeout=5000)
     grow = flat(pg.get_by_test_id('gyeonggi-status').locator('xpath=ancestor::*[.//text()[contains(., "경기도 버스")]][1]').inner_text())
-    check("[v2.7.0] 설정 '경기도 버스' 설명: 출발했어요! 뒤 환승 버스가 경기도 정류장이면 탈 때 15분 전부터 · 하루 900회 · 환승 버스 150회",
-          '출발지 첫 버스가 경기도 정류장이면 출발 30분 전부터, 출발했어요! 뒤 환승 버스가 경기도 정류장이면 탈 때 15분 전부터 경기도 도착 정보를 받아요(하루 900회 상한 · 환승 버스는 그중 150회까지).' in grow, grow[:260])
+    check("[v2.7.0] 설정 '경기도 버스' 설명: 출발했어요! 뒤 환승 버스가 경기도 정류장이면 탈 때 20분 전부터(v2.8.1) · 하루 900회 · 환승 버스 150회",
+          '출발지 첫 버스가 경기도 정류장이면 출발 30분 전부터, 출발했어요! 뒤 환승 버스가 경기도 정류장이면 탈 때 20분 전부터 경기도 도착 정보를 받아요(하루 900회 상한 · 환승 버스는 그중 150회까지).' in grow, grow[:260])
     cgx.close()
     hb = api(b.new_context(), 8801, 'x', 'GET', '/api/health')
     lm, gm = hb['live']['mid'], hb['gyeonggiBus']['mid']

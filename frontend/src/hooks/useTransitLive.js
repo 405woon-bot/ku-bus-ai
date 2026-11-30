@@ -25,7 +25,7 @@ function shift(live, sec) {
 
 /**
  * 저장한 환승 경로의 실시간 재료(첫 지하철 · 버스, 마지막 국민대행 버스, v2.6.0 환승 지하철)
- *   midHint = { i, at } — '출발했어요!' 뒤 다음 탈 환승 구간(shared midHint — 지금은 지하철만). 있으면 서버에 ?next=&at=로 알려 줌(서버가 ±15분 · 하루 몫을 확인)
+ *   midHint = { i, at } — '출발했어요!' 뒤 다음 탈 환승 구간(shared midHint — 지하철 · 버스). 있으면 서버에 ?next=&at=로 알려 줌(서버가 탈 때 20분 전 ~ 15분 뒤(v2.8.1) · 하루 몫을 확인)
  *   api: 30초마다 /api/transit/live — 지하철 실시간은 서버가 출발 30분 전부터만 받아 옴(하루 한도 아끼기)
  *   sample: 예시 응답(실시간 아님)
  * @returns {{ status:'idle'|'loading'|'ok'|'error', rt, fetchedAt?, sample?, error? }}  rt는 지금 기준으로 맞춘 도착 예정

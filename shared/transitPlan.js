@@ -7,6 +7,8 @@
 //     그 밖이나 실시간이 없을 때: ODsay 배차간격의 절반 + 1분을 기다린다고 보고(없으면 지하철 4분 · 버스 6분) ODsay 구간 시간
 //     v2.6.0 환승 지하철(첫 탑승이 아닌 지하철): '출발했어요!' 뒤 기기가 알려 준 '다음 탈 환승 지하철' 한 곳만, 예정 탑승 ±15분에 서울시 실시간(rt.mid)
 //       — 첫 지하철과 같은 규칙(승강장 2분 뒤 첫 열차, 그 뒤는 배차간격으로 이어 붙인 예상)으로 탑승 시각을 정하고 뒤 구간은 그 시각부터 다시 계산
+//     v2.8.1 환승 구간: 예정 탑승 20분 전 ~ 15분 뒤 · 기준 시각은 화면의 탑승 예정 시각(서버 표준값으로 바꾸지 않음) ·
+//       받은 목록 안에 탈 수 있는 차가 있을 때만 실시간, 없으면 표준 기다림('예상') — 배차간격으로 이어 붙인 예상(term)은 쓰지 않음
 //   추천 = 수업 시작 '여유(5분)' 전까지 강의실에 닿는 가장 늦은 출발(내 걸음 반영 personalOffsetMin을 도착에 더함)
 import { toMin, toHHMM } from './time.js';
 import { appliedOffset } from './arrival.js';
@@ -28,9 +30,14 @@ export const TRANSIT = Object.freeze({
   nearKuRadiusM: 400,         // v2.1 경로를 못 찾으면 출발지 이 거리 안의 국민대행 정류장으로 직행 안내
   pathMaxPoints: 60,          // v2.1 버스 구간 경유 정류장 좌표(돌발정보 매칭용) 최대 개수
   departBeforeMin: 60,        // v2.2 [출발했어요!]는 추천 출발 이만큼(분) 전부터 수업 시작 전까지
-  midWindowMin: 15,           // v2.6.0 환승 지하철 실시간: 예정 탑승 시각 −15분 ~ +15분에만
-  midHintEarlyMin: 15,        // v2.6.0 기기가 알려 준 기준 시각은 서버 표준값의 −15분 ~
-  midHintLateMin: 30,         //   +30분 안일 때만 받음(밖이면 서버 표준값)
+  // v2.8.1 환승 구간 실시간: 예정 탑승 시각(화면 기준) 20분 전 ~ 15분 뒤에만(v2.6.0 ~ v2.8.0은 15분 전 ~ 15분 뒤 — midWindowMin 15)
+  midWindowBeforeMin: 20,
+  midWindowAfterMin: 15,
+  // v2.8.1 기기가 알려 준 기준 시각은 서버 표준값의 −45분 ~ +30분 안이면 그대로, 밖이면 가까운 끝으로
+  //   (v2.6.0 ~ v2.8.0은 −15분 ~ +30분 밖이면 서버 표준값으로 바꿈 → 앞 구간 차가 빨리 와서 화면이 15분 넘게 앞서면
+  //    조회 창이 화면의 탑승 시각 무렵이나 그 뒤에야 열렸음. 기기가 앞설 수 있는 폭 = 앞 구간 표준 기다림의 합(구간마다 최대 12분))
+  midHintEarlyMin: 45,
+  midHintLateMin: 30,
 });
 // v2.2 '출발했어요!' 뒤: 탈 시각이 이만큼(분) 안으로 다가오거나 지나면 그 구간은 '탔음'으로 고정(실시간 목록에서 그 차가 빠지기 전에)
 const PIN_LOCK_MIN = 0.5;
@@ -288,7 +295,9 @@ export function simulate(route, D, { cls, nowMin, rt = null, walkTable, untilMin
       if (c) { board = c.boardMin; ride = c.trip.inVehicleMin; src = c.live ? 'live' : 'term'; vehicle = c.trip.no; gate = c.trip.gate; finalByTrip = true; byTrip = true; }
     }
     // 첫 구간 · 환승 구간(v2.6.0): 받은 실시간에서 탈 수 있는 첫 차(지하철은 승강장 2분 뒤)
-    const times = !passed && board == null ? (i === firstI ? firstTimes : i === midI ? midTimes : null) : null;
+    //   v2.8.1 환승 구간은 받은 차(실시간)만 — 목록 안에 탈 수 있는 차가 없으면 배차간격으로 이어 붙인 예상(term) 대신 표준 기다림('예상').
+    //   (v2.6.0 ~ v2.8.0은 목록이 왔다(배차 간격 예상) 비었다(예상) 할 때마다 '예상' ↔ '배차 간격 예상'이 번갈아 바뀌었음)
+    const times = !passed && board == null ? (i === firstI ? firstTimes : i === midI ? midTimes?.filter((x) => x.live) : null) : null;
     const c = times ? liveBoard(times, leg, arrive) : null;
     if (c) { board = c.at; src = c.live ? 'live' : 'term'; approx = Boolean(c.approx); if (c.no) vehicle = c.no; }
     if (board == null) { board = arrive + stdWait(leg); src = 'std'; }
@@ -398,7 +407,7 @@ export function departProgress(plan, nowMin) {
   }
   return { byLeg, next, last: legs[legs.length - 1] || null };
 }
-/* ── v2.6.0 환승 구간 실시간('출발했어요!' 뒤 · 탈 때 ±15분 · 한 번에 한 곳) ──
+/* ── v2.6.0 환승 구간 실시간('출발했어요!' 뒤 · 탈 때 ±15분 · 한 번에 한 곳 — v2.8.1 탈 때 20분 전 ~ 15분 뒤) ──
  * 구간 종류와 상관없는 부분(어느 구간 · 기준 시각 · 창 · 다시 계산)은 여기, 받아 오기 · 하루 몫은 서버의 종류별 받아 오기(backend midLive.js).
  * v2.6.0 지하철 · v2.7.0 중간 환승 버스(서울시 · 경기도 정류장 — 마지막 국민대행 버스는 rt.final이 맡아 빠짐)
  *   (버스는 승강장 시간 없이 정류장 도착 뒤 첫 차 · 기준 시각은 같은 규칙 — 도착 예상 + 표준 기다림(배차 절반 + 1분)) */
@@ -417,6 +426,7 @@ export const transferSubways = (route) => transferLegs(route, ['subway']);
 /**
  * (화면) 서버에 알려 줄 '다음 탈 환승 구간': '출발했어요!' 뒤 다음 탈 구간(departProgress의 next)이 켠 종류의 환승 구간일 때만
  *   at = 그 역 · 정류장 도착 예상(분) — 이미 탄 구간 고정값 · 첫 구간 실시간이 들어간 이 기기 계산. 그 구간 자신의 실시간과는 무관(창이 스스로 밀리지 않게)
+ *   (하차 시각 · 수업 시각에서 거꾸로 잰 시각이 아님 — 서버는 at + 표준 기다림 = 화면의 '예상' 탑승 시각을 기준으로 씀)
  * @returns {{ i: number, at: number } | null}  종류는 보내지 않음(서버가 저장한 경로에서 정함)
  */
 export function midHint(plan, route, nowMin, kinds = MID_LIVE_KINDS) {
@@ -430,8 +440,10 @@ function midSupport(leg, offLines) {
   return leg?.kind === 'subway' ? liveSupport(leg, offLines) : { ok: true };
 }
 /**
- * (서버 · 체험판) 환승 구간 실시간을 부를지: 출발 기록 · 기기가 알려 준 구간(켠 종류) · 실시간 허용 목록 · 예정 탑승 ±15분
- *   기준 T = 기기가 알려 준 도착 예상 + 표준 기다림. 서버 표준값 S(출발 기록 시각 기준 · 실시간 없음)의 −15 ~ +30분 밖이면 S
+ * (서버 · 체험판) 환승 구간 실시간을 부를지: 출발 기록 · 기기가 알려 준 구간(켠 종류) · 실시간 허용 목록 · 예정 탑승 20분 전 ~ 15분 뒤(v2.8.1)
+ *   기준 T = 기기가 알려 준 도착 예상 + 표준 기다림 = 화면의 '예상' 탑승 시각(midHint).
+ *   서버 표준값 S(출발 기록 시각 기준 · 앞 구간 실시간 · 이미 탄 구간 고정값 없음)의 −45 ~ +30분 안이면 그대로, 밖이면 가까운 끝(clamped)
+ *   — v2.8.0까지는 밖이면 S로 바꿨고(−15분), 앞 구간 차가 빨리 와 화면이 15분 넘게 앞서면 창이 화면의 탑승 시각 무렵이나 그 뒤에야 열렸음
  * @param {object} stdPlan planTransit({ … departedMin })(실시간 없음)  @param {{ i, at }|null} hint
  * @param {{ offLines?: Set|null, kinds?: string[] }} [o]  offLines 지하철 비상 끄기 · kinds 켠 종류(기본 MID_LIVE_KINDS)
  * @returns {{ ok: boolean, reason?: 'no-hint'|'not-departed'|'not-transfer'|'line'|'off'|'not-yet'|'passed', i?, kind?, T?, S?, clamped?: boolean }}
@@ -447,12 +459,12 @@ export function midCheck(route, stdPlan, hint, nowMin, { offLines = null, kinds 
   const sup = midSupport(legs[i], offLines);
   if (!sup.ok) return { ok: false, reason: sup.reason, i, kind };
   const S = s.board;
-  let T = at + stdWait(legs[i]);
-  const clamped = !(T >= S - TRANSIT.midHintEarlyMin && T <= S + TRANSIT.midHintLateMin);
-  if (clamped) T = S;
+  const want = at + stdWait(legs[i]); // 화면의 '예상' 탑승 시각
+  const T = Math.min(S + TRANSIT.midHintLateMin, Math.max(S - TRANSIT.midHintEarlyMin, want)); // v2.8.1 범위 밖이면 가까운 끝(S로 바꾸지 않음)
+  const clamped = T !== want;
   const w = { i, kind, T: Math.round(T * 10) / 10, S: Math.round(S * 10) / 10, clamped };
-  if (nowMin < T - TRANSIT.midWindowMin) return { ok: false, reason: 'not-yet', ...w };
-  if (nowMin > T + TRANSIT.midWindowMin) return { ok: false, reason: 'passed', ...w };
+  if (nowMin < T - TRANSIT.midWindowBeforeMin) return { ok: false, reason: 'not-yet', ...w };
+  if (nowMin > T + TRANSIT.midWindowAfterMin) return { ok: false, reason: 'passed', ...w };
   return { ok: true, ...w };
 }
 

@@ -1,5 +1,5 @@
 // v2.6.0 환승 지하철 실시간(서버) 점검:
-//   화면이 '다음 탈 환승 지하철'을 알려 줄 때만(?next=&at=) · '출발했어요!' 기록 · 환승 지하철 · 허용 목록 · 비상 끄기 · 예정 탑승 ±15분 안에서만 서울시를 부름 ·
+//   화면이 '다음 탈 환승 지하철'을 알려 줄 때만(?next=&at=) · '출발했어요!' 기록 · 환승 지하철 · 허용 목록 · 비상 끄기 · 예정 탑승 20분 전 ~ 15분 뒤(v2.8.1 — v2.8.0까지 ±15분) 안에서만 서울시를 부름 ·
 //   한 번에 역 하나 · 1분 안에 받은 값은 다시 씀 · 하루 몫(SEOUL_SUBWAY_MID_DAILY_CAP, 비우면 300 · 0이면 끔 · 900 안에서) · 다 써도 첫 지하철은 그대로 ·
 //   서버 출발 알림(planFor)에는 없음 · /api/health 개수만(역 · 노선 이름 없음) · .env.example 값은 비어 있음 ·
 //   종류별 받아 오기(v2.7.0부터 지하철 · 버스) · 다시 쓸 수 있는 하루 몫(midBudget).
@@ -26,7 +26,7 @@ const quiet = { warn() {}, info() {}, error() {} };
 const kst = (s) => new Date(`${s}+09:00`).getTime();
 const ROUTE = parseOdsayResult(SAMPLE_ODSAY_RESPONSE).paths[0]; // 2호선 홍대입구 → 4호선 동대문역사문화공원 → 1213(예시)
 const CLS = { id: 'c1', name: '자료구조', day: 0, start: '09:00', end: '10:15', building: '미래관', room: '301' }; // 월요일
-const DEP = 7 * 60 + 40; // 07:40 '출발했어요!' → 4호선 08:12 도착 · 08:16 예정 탑승 → 08:01 ~ 08:31
+const DEP = 7 * 60 + 40; // 07:40 '출발했어요!' → 4호선 08:12 도착 · 08:16 예정 탑승 → 07:56 ~ 08:31(v2.8.1)
 const NOW = kst('2026-11-16T08:05:00');
 const HINT = { i: 3, at: 492 };
 const MID_ST = '동대문역사문화공원';
@@ -55,7 +55,7 @@ test('알려 주지 않으면 부르지 않음 · 08:05 다음 탈 4호선을 �
   assert.equal(b.s.health().callsToday, 1, '하루 900회 상한에도 같이 셈');
 });
 
-test('부르지 않음: 출발 기록 없음 · 환승 지하철 아님(첫 구간 · 버스) · 탑승 15분 전보다 이름(07:50) · 지남(08:32) → skip, 개수만 셈', async () => {
+test('부르지 않음: 출발 기록 없음 · 환승 지하철 아님(첫 구간 · 버스) · 탑승 20분 전보다 이름(07:50) · 지남(08:32) → skip, 개수만 셈', async () => {
   const { s, midCalls } = service();
   const cases = [
     [{ departedMin: null }, 'not-departed'],
@@ -85,13 +85,22 @@ test('허용 목록 밖 노선 · 비상 끄기(SEOUL_SUBWAY_OFF_LINES=1004) →
   assert.deepEqual([a.s.health().mid.skipped.line, b.s.health().mid.skipped.off], [1, 1]);
 });
 
-test('기기 값이 서버 표준값(08:16)의 −15 ~ +30분 밖이면 표준값으로(창은 08:01 ~ 08:31 그대로) · 바꾼 수(clamped)를 셈', async () => {
-  const { s, midCalls } = service();
-  const out = await live(s, { midHint: { i: 3, at: 600 } });
-  assert.deepEqual([out.mid.source, midCalls()], ['seoul', 1]);
-  assert.equal(s.health().mid.clamped, 1);
-  const late = await live(s, { midHint: { i: 3, at: 600 }, t: kst('2026-11-16T08:32:00') });
-  assert.deepEqual([late.mid.source, late.mid.reason], ['skip', 'passed'], '기기 값(10:04)을 따르지 않음');
+test('기기 값이 서버 표준값(08:16)의 −45 ~ +30분 밖이면 S가 아니라 가까운 끝으로(v2.8.1) · 바꾼 수(clamped)를 셈', async () => {
+  const { s, clock, midCalls } = service();
+  // 이른 쪽: 06:44(at 06:40) → 07:31(S−45) · 창 07:11 ~ 07:46 — v2.8.0은 S(08:16)로 바꿔 07:45는 not-yet
+  clock.t = kst('2026-11-16T07:45:00');
+  const e = await live(s, { midHint: { i: 3, at: 400 }, t: clock.t });
+  assert.deepEqual([e.mid.source, midCalls(), s.health().mid.clamped], ['seoul', 1, 1]);
+  clock.t = kst('2026-11-16T07:47:00');
+  const p = await live(s, { midHint: { i: 3, at: 400 }, t: clock.t });
+  assert.deepEqual([p.mid.source, p.mid.reason, midCalls()], ['skip', 'passed', 1], '기기 값(06:44)을 그대로 따르지는 않음 · 가까운 끝의 창이 지남');
+  // 늦은 쪽: 10:04(at 10:00) → 08:46(S+30) · 창 08:26 ~ 09:01 — v2.8.0은 S(08:16)로 바꿔 08:05에 불렀음
+  clock.t = NOW;
+  const early = await live(s, { midHint: { i: 3, at: 600 }, t: clock.t });
+  assert.deepEqual([early.mid.source, early.mid.reason, midCalls()], ['skip', 'not-yet', 1]);
+  clock.t = kst('2026-11-16T08:30:00');
+  const out = await live(s, { midHint: { i: 3, at: 600 }, t: clock.t });
+  assert.deepEqual([out.mid.source, midCalls(), s.health().mid.clamped], ['seoul', 2, 2]);
 });
 
 test('1분 안에 받은 값은 다시 씀(40초 뒤: 부르지 않고 흐른 시간만큼 빼서) · 70초 뒤에는 새로', async () => {

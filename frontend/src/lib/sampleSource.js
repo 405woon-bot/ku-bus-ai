@@ -166,7 +166,7 @@ export function sampleMidBusTransit() {
  * 실시간 재료(예시): 서버 /api/transit/live와 같은 모양. 지하철은 서버처럼 출발 30분 전부터만, 버스 · 지하철 도착은 배차간격으로 만든 가상 시각
  * v2.1: 서버처럼 경로 주변 돌발정보 · 날씨 · 마지막 국민대행 버스의 '왜 늦나요?'(예시 문장) — 미리보기 띠의 돌발 · 날씨 · 왜 늦나요 고르기를 그대로 씀.
  *   preview.explain === 'gap'이면 첫 지하철 열차가 늦게 오는 예시(첫 지하철 간격 한 줄 확인용)
- * v2.6.0 환승 구간(서버와 같은 규칙 midCheck — 지금은 지하철만): '출발했어요!' 뒤 화면이 알려 준 다음 탈 환승 구간 한 곳 · 예정 탑승 ±15분에만 예시(SAMPLE_MID)
+ * v2.6.0 환승 구간(서버와 같은 규칙 midCheck — 지금은 지하철만): '출발했어요!' 뒤 화면이 알려 준 다음 탈 환승 구간 한 곳 · 예정 탑승 20분 전 ~ 15분 뒤(v2.8.1)에만 예시(SAMPLE_MID)
  */
 export function sampleTransitLive(route, now, { cls, walkTable, marginMin, personalOffsetMin, preview = {}, departedMin = null, midHint = null } = {}) {
   if (!route) return null;

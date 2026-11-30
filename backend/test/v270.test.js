@@ -208,7 +208,7 @@ test('서울시 확인: 같은 버스 번호가 두 줄(두 방향) · 응답의
   assert.deepEqual(multi.mid.buses.map((b) => b.no), ['150', '402']);
 });
 
-test('창 · 출발 기록 · 끄기: 출발 전 · 탑승 15분 전보다 이름 · 지남 → 부르지 않음 · SEOUL_BUS_MID_DAILY_CAP=0 → off · 몫을 다 써도 실패로 세지 않음', async () => {
+test('창 · 출발 기록 · 끄기: 출발 전 · 탑승 20분 전보다 이름(v2.8.1) · 지남 → 부르지 않음 · SEOUL_BUS_MID_DAILY_CAP=0 → off · 몫을 다 써도 실패로 세지 않음', async () => {
   const S = seoul();
   for (const [o, reason] of [[{ departedMin: null }, 'not-departed'], [{ t: kst('2026-11-16T07:50:00') }, 'not-yet'], [{ t: kst('2026-11-16T08:31:00') }, 'passed']]) {
     const out = await live(S.svc, o);

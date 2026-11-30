@@ -340,12 +340,12 @@ with sync_playwright() as p:
         check(f'[{label}] 스위치를 끄면 다시 환승 경로 홈', pg.get_by_test_id('origin-chip').count() == 1)
         ov = pg.evaluate('document.documentElement.scrollWidth - document.documentElement.clientWidth')
         check(f'[{label}] 환승 화면 가로 넘침 없음', ov <= 0, str(ov))
-        # ── v2.6.0 환승 지하철(미리보기 예시 · 실시간 아님): 07:40 [출발했어요!] → 08:05(2호선을 탄 뒤 · 4호선 예정 탑승 08:16의 15분 안) ──
+        # ── v2.6.0 환승 지하철(미리보기 예시 · 실시간 아님): 07:40 [출발했어요!] → 08:05(2호선을 탄 뒤 · 4호선 예정 탑승 08:16의 20분 안 — v2.8.1) ──
         jump(7 * 60 + 40)
         pg.get_by_test_id('depart-button').click(); pg.get_by_test_id('depart-next').wait_for(timeout=5000); pg.wait_for_timeout(400)
         subs = pg.get_by_test_id('transit-route').locator('li[data-kind="subway"]')
         r4 = flat(subs.nth(1).inner_text())
-        check(f'[{label}] v2.6.0 07:40 [출발했어요!] 직후: 4호선은 아직 예상(환승 지하철 예시 열차는 탑승 15분 전부터)', ' 예상 ' in f' {r4} ' and '예시' not in r4 and '다음' not in r4, r4)
+        check(f'[{label}] v2.6.0 07:40 [출발했어요!] 직후: 4호선은 아직 예상(환승 지하철 예시 열차는 탑승 20분 전부터 — v2.8.1)', ' 예상 ' in f' {r4} ' and '예시' not in r4 and '다음' not in r4, r4)
         jump(8 * 60 + 5)
         r2 = flat(subs.nth(0).inner_text()); r4 = flat(subs.nth(1).inner_text())
         check(f'[{label}] v2.6.0 08:05: 2호선 타는 중(예상) · 4호선(동대문역사문화공원) 예시 열차로 탑승 시각 · 다음', '타는 중(예상)' in r2 and '동대문역사문화공원' in r4 and re.search(r'\d\d:\d\d 탑승 예시', r4) is not None and '다음' in r4, f'{r2} / {r4}')
@@ -359,7 +359,7 @@ with sync_playwright() as p:
         if label == 'iphone13': pg.get_by_test_id('transit-route').screenshot(path=OUT + f'preview_{label}_transfer_subway.png')
         pg.get_by_test_id('depart-undo').click(); pg.get_by_test_id('depart-undo-yes').click(); pg.wait_for_timeout(400)
         check(f'[{label}] v2.6.0 [잘못 눌렀어요] → 출발 기록 지움(이동 중 카드 없음)', pg.get_by_test_id('depart-next').count() == 0)
-        # ── v2.7.0 환승 버스(미리보기 예시 · 실시간 아님): 미리보기 띠 '환승 버스 예시' → 2호선 → 150 → 1213 · 07:40 [출발했어요!] → 08:05(150 예정 탑승 08:14의 15분 안) ──
+        # ── v2.7.0 환승 버스(미리보기 예시 · 실시간 아님): 미리보기 띠 '환승 버스 예시' → 2호선 → 150 → 1213 · 07:40 [출발했어요!] → 08:05(150 예정 탑승 08:14의 20분 안 — v2.8.1) ──
         pg.evaluate("location.hash = '#home'"); pg.wait_for_timeout(200)
         pg.get_by_test_id('preview-midbus').click(); pg.wait_for_timeout(500)
         jump(7 * 60 + 40)
@@ -382,7 +382,7 @@ with sync_playwright() as p:
         if label == 'iphone13': rc.screenshot(path=OUT + f'preview_{label}_transfer_bus.png')
         pg.evaluate("location.hash = '#settings'"); pg.get_by_text('데이터 · 서버 연결').wait_for(timeout=5000)
         srow = flat(pg.get_by_text('실시간 데이터', exact=True).first.locator('xpath=../..').inner_text())
-        check(f"[{label}] v2.7.0 설정 '실시간 데이터': 출발했어요! 뒤 환승 지하철 · 버스 15분 전부터 · 서울시 정류장 환승 버스 하루 100회", '(서울시 정류장 환승 버스는 하루 100회까지)' in srow, srow[:200])
+        check(f"[{label}] v2.7.0 설정 '실시간 데이터': 출발했어요! 뒤 환승 지하철 · 버스 20분 전부터(v2.8.1) · 서울시 정류장 환승 버스 하루 100회", '탈 때 20분 전부터 받아요(서울시 정류장 환승 버스는 하루 100회까지)' in srow, srow[:200])
         # v2.8.0 설정 › 알림 › 알림 쉬기(미리보기는 서버가 없어 기본 7일) · 줄 넘침 없음
         slr = pg.get_by_test_id('sleep-row')
         sl = flat(slr.inner_text())

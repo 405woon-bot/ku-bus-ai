@@ -1,7 +1,8 @@
 // v2.6.0 환승 지하철 실시간(공용 계산) 점검:
 //   환승 지하철 구간 · 화면이 서버에 알려 줄 '다음 탈 환승 지하철'('출발했어요!' 뒤 · 다음 탈 구간이 환승 지하철일 때만 · 한 곳) ·
-//   서버가 부를지(출발 기록 · 환승 지하철 · 허용 목록 · 비상 끄기 · 예정 탑승 ±15분 · 기기 값이 표준값 −15 ~ +30분 밖이면 표준값) ·
-//   받은 열차로 탈 시각(승강장 2분) → 뒤 구간 다시 계산(환승 여유 3분 그대로) · 이미 탄 구간 고정값 · 지난 구간 규칙 · 첫 구간 · 버스 구간 · 출발 전에는 쓰지 않음 ·
+//   서버가 부를지(출발 기록 · 환승 지하철 · 허용 목록 · 비상 끄기 · 예정 탑승 20분 전 ~ 15분 뒤 · 기기 값이 표준값 −45 ~ +30분 밖이면 가까운 끝 — v2.8.1,
+//   v2.8.0까지는 ±15분 · −15 ~ +30분 밖이면 표준값) ·
+//   받은 열차로 탈 시각(승강장 2분 · v2.8.1 받은 열차만 — 목록 안에 탈 열차가 없으면 표준 기다림) → 뒤 구간 다시 계산(환승 여유 3분 그대로) · 이미 탄 구간 고정값 · 지난 구간 규칙 · 첫 구간 · 버스 구간 · 출발 전에는 쓰지 않음 ·
 //   구간 종류와 상관없는 계산(v2.7.0부터 중간 환승 버스도 같은 규칙으로 — 지하철만 고르면 v2.6.0과 같음).
 //   예시 경로(2호선 홍대입구 → 4호선 동대문역사문화공원 → 1213 길음역)와 열차 · 버스는 모두 예시입니다.
 import { test } from 'node:test';
@@ -29,7 +30,9 @@ test('예시 경로 계산(이 파일의 기준): 07:40 출발 → 2호선 07:48
   assert.deepEqual(ROUTE.legs.map((l) => l.kind), ['walk', 'subway', 'walk', 'subway', 'walk', 'bus', 'walk']);
   assert.deepEqual([legOf(p, 1).board, legOf(p, 1).end, legOf(p, 3).arrive, legOf(p, 3).board, legOf(p, 5).board, p.pick.classArriveMin], [468, 486, 492, 496, 517, 537]);
   assert.equal(stdWait(ROUTE.legs[3]), 4, '4호선 배차 6분 → 표준 기다림 4분');
-  assert.deepEqual([TRANSIT.midWindowMin, TRANSIT.midHintEarlyMin, TRANSIT.midHintLateMin, TRANSIT.platformMin, TRANSIT.transferSafetyMin], [15, 15, 30, 2, 3]);
+  // v2.8.1 창 20분 전 ~ 15분 뒤 · 기기 값 범위 −45 ~ +30분(v2.8.0까지 midWindowMin 15 · −15 ~ +30분)
+  assert.deepEqual([TRANSIT.midWindowBeforeMin, TRANSIT.midWindowAfterMin, TRANSIT.midHintEarlyMin, TRANSIT.midHintLateMin, TRANSIT.platformMin, TRANSIT.transferSafetyMin], [20, 15, 45, 30, 2, 3]);
+  assert.equal(TRANSIT.midWindowMin, undefined, '예전 이름(±15분)은 없앰');
 });
 
 test('환승 지하철 구간: 첫 탑승이 아닌 지하철만(마지막 구간이 지하철이어도) · 첫 구간 · 버스 · 도보는 아님', () => {
@@ -86,30 +89,34 @@ test('서버가 부를지: 실시간 허용 목록 밖 노선(line) · 비상 �
   assert.equal(midCheck(ROUTE, plan(at(8, 5)), { i: 3, at: 492 }, at(8, 5), { offLines: new Set(['1065']) }).ok, true, '다른 노선을 끈 것은 상관없음');
 });
 
-test('예정 탑승 ±15분(경계 포함): 기준 T = 알려 준 도착 예상 + 표준 기다림(08:12 + 4분 = 08:16) → 08:01 ~ 08:31', () => {
+test('예정 탑승 20분 전 ~ 15분 뒤(경계 포함, v2.8.1 — v2.8.0까지 ±15분): 기준 T = 알려 준 도착 예상 + 표준 기다림(08:12 + 4분 = 08:16) → 07:56 ~ 08:31', () => {
   const std = plan(at(8, 5)), h = { i: 3, at: 492 };
   const w = { i: 3, kind: 'subway', T: 496, S: 496, clamped: false };
-  assert.deepEqual(midCheck(ROUTE, std, h, 481), { ok: true, ...w });
-  assert.deepEqual(midCheck(ROUTE, std, h, 480.9), { ok: false, reason: 'not-yet', ...w });
+  assert.deepEqual(midCheck(ROUTE, std, h, 476), { ok: true, ...w });
+  assert.deepEqual(midCheck(ROUTE, std, h, 475.9), { ok: false, reason: 'not-yet', ...w });
+  assert.deepEqual(midCheck(ROUTE, std, h, 481), { ok: true, ...w }, '08:01(v2.8.0의 시작)도 열림');
   assert.deepEqual(midCheck(ROUTE, std, h, 511), { ok: true, ...w });
   assert.deepEqual(midCheck(ROUTE, std, h, 511.1), { ok: false, reason: 'passed', ...w });
-  assert.deepEqual(midCheck(ROUTE, std, h, at(7, 50)), { ok: false, reason: 'not-yet', ...w }, "07:50: '환승 지하철 실시간은 탑승 15분 전부터'");
-  // 앞 구간이 늦어진 기기 값(08:20 도착 → T 08:24)은 그대로 받음 — 창도 함께 밀림(08:09 ~ 08:39)
+  assert.deepEqual(midCheck(ROUTE, std, h, at(7, 50)), { ok: false, reason: 'not-yet', ...w }, "07:50: '환승 지하철 실시간은 탑승 20분 전부터'");
+  // 앞 구간이 늦어진 기기 값(08:20 도착 → T 08:24)은 그대로 받음 — 창도 함께 밀림(08:04 ~ 08:39)
   assert.deepEqual(midCheck(ROUTE, std, { i: 3, at: 500 }, at(8, 38)), { ok: true, i: 3, kind: 'subway', T: 504, S: 496, clamped: false });
-  assert.equal(midCheck(ROUTE, std, { i: 3, at: 500 }, at(8, 8)).reason, 'not-yet');
+  assert.equal(midCheck(ROUTE, std, { i: 3, at: 500 }, at(8, 4)).ok, true);
+  assert.equal(midCheck(ROUTE, std, { i: 3, at: 500 }, 483.9).reason, 'not-yet');
 });
 
-test('기기 값이 서버 표준값(S = 08:16)의 −15분 ~ +30분 밖이면 쓰지 않고 S로(경계 포함 · clamped 표시)', () => {
+test('기기 값이 서버 표준값(S = 08:16)의 −45분 ~ +30분 밖이면 가까운 끝으로(경계 포함 · clamped 표시, v2.8.1 — v2.8.0까지는 −15 ~ +30분 밖이면 S)', () => {
   const std = plan(at(8, 5)), S = 496;
   const T = (a) => midCheck(ROUTE, std, { i: 3, at: a }, at(8, 5));
-  assert.deepEqual([T(477).T, T(477).clamped], [S - 15, false], 'T = 08:01(S−15) 그대로');
-  assert.deepEqual([T(476.9).T, T(476.9).clamped], [S, true], '너무 이름 → S');
+  assert.deepEqual([T(447).T, T(447).clamped], [S - 45, false], 'T = 07:31(S−45) 그대로');
+  assert.deepEqual([T(476.9).T, T(476.9).clamped], [480.9, false], 'v2.8.0이면 S로 바뀌던 값(S−15.1)도 그대로');
+  assert.deepEqual([T(446.9).T, T(446.9).clamped], [S - 45, true], '너무 이름 → S가 아니라 S−45');
   assert.deepEqual([T(522).T, T(522).clamped], [S + 30, false], 'T = 08:46(S+30) 그대로');
-  assert.deepEqual([T(522.1).T, T(522.1).clamped], [S, true], '너무 늦음 → S');
-  assert.deepEqual([T(0).T, T(2880).T, T(600).clamped], [S, S, true]);
-  // 표준값으로 바꾼 뒤에도 창은 ±15분 그대로
-  assert.equal(midCheck(ROUTE, std, { i: 3, at: 600 }, 480.9).reason, 'not-yet');
-  assert.equal(midCheck(ROUTE, std, { i: 3, at: 600 }, 511.1).reason, 'passed');
+  assert.deepEqual([T(522.1).T, T(522.1).clamped], [S + 30, true], '너무 늦음 → S가 아니라 S+30');
+  assert.deepEqual([T(0).T, T(2880).T, T(600).clamped], [S - 45, S + 30, true]);
+  // 가까운 끝으로 바꾼 뒤에도 창은 20분 전 ~ 15분 뒤: S+30(08:46) → 08:26 ~ 09:01
+  assert.equal(midCheck(ROUTE, std, { i: 3, at: 600 }, 505.9).reason, 'not-yet');
+  assert.equal(midCheck(ROUTE, std, { i: 3, at: 600 }, 506).ok, true);
+  assert.equal(midCheck(ROUTE, std, { i: 3, at: 600 }, 541.1).reason, 'passed');
 });
 
 test('받은 열차로 탈 시각: 역 도착 + 승강장 2분 뒤 첫 열차(08:14 이후) · 뒤 구간을 같은 규칙(환승 여유 3분)으로 다시 계산', () => {
@@ -122,17 +129,18 @@ test('받은 열차로 탈 시각: 역 도착 + 승강장 2분 뒤 첫 열차(08
   assert.equal(p.pick.classArriveMin, 536, '표준(537)보다 1분 빠름');
   // 승강장 2분 경계: 08:14 정각 열차는 탐 · 그보다 조금 이른 열차는 못 탐
   assert.equal(legOf(plan(now, { rt: mid([{ etaSec: 540 }]) }), 3).board, 494);
-  const early = legOf(plan(now, { rt: mid([{ etaSec: 539 }]) }), 3); // 08:13:59 → 못 탐 → 배차간격(6분) 뒤 08:19:59(이어 붙인 예상)
-  assert.deepEqual([Math.round(early.board * 100) / 100, early.src], [499.98, 'term']);
+  // 08:13:59 → 못 탐 → v2.8.1 받은 목록 안에 탈 열차가 없으면 표준 기다림 08:16(예상) — v2.8.0까지는 배차간격(6분) 뒤 08:19:59(term)
+  const early = legOf(plan(now, { rt: mid([{ etaSec: 539 }]) }), 3);
+  assert.deepEqual([early.board, early.src], [496, 'std']);
   // 늦게 오는 열차 → 뒤 구간이 모두 밀림
   const late = plan(now, { rt: mid([{ etaSec: 1200 }]) }); // 08:25
   assert.deepEqual([legOf(late, 3).board, legOf(late, 5).arrive, late.pick.classArriveMin], [505, 520, 546]);
 });
 
-test('받은 열차 뒤는 배차간격으로 이어 붙인 예상(term) · approx는 그대로 · 열차가 비면 표준 기다림', () => {
+test('환승 구간은 받은 열차만(v2.8.1): 목록 안에 탈 열차가 없으면 표준 기다림(예상 — v2.8.0까지는 배차간격으로 이어 붙인 term) · approx는 그대로 · 열차가 비면 표준 기다림', () => {
   const now = at(8, 5);
-  const t = legOf(plan(now, { rt: mid([{ etaSec: 60 }]) }), 3); // 08:06 → +6분 08:12(못 탐) → 08:18
-  assert.deepEqual([t.board, t.src], [498, 'term']);
+  const t = legOf(plan(now, { rt: mid([{ etaSec: 60 }]) }), 3); // 08:06(못 탐) → v2.8.0은 +6분씩 이어 붙여 08:18(term)
+  assert.deepEqual([t.board, t.src], [496, 'std']);
   const a = legOf(plan(now, { rt: mid([{ etaSec: 600, approx: true }]) }), 3);
   assert.deepEqual([a.board, a.src, a.approx], [495, 'live', true]);
   const e = legOf(plan(now, { rt: mid([]) }), 3);
@@ -189,7 +197,7 @@ test('켠 종류는 지하철 · 버스(v2.7.0) · 환승 구간 고르기는 �
   assert.deepEqual(transferLegs({ legs: [{ kind: 'walk' }, { kind: 'bus' }, { kind: 'walk' }, { kind: 'bus' }, { kind: 'walk' }, { kind: 'subway' }] }), [3, 5], '마지막이 지하철이면 중간 버스 · 마지막 지하철');
 });
 
-test('다음 탈 환승 버스 · 부를지(기준 T = 정류장 도착 예상 + 표준 기다림 · ±15분 · 표준값 범위)는 지하철과 같은 규칙 — 지하철만 고르면 부르지 않음', () => {
+test('다음 탈 환승 버스 · 부를지(기준 T = 정류장 도착 예상 + 표준 기다림 · 20분 전 ~ 15분 뒤 · 표준값 범위)는 지하철과 같은 규칙 — 지하철만 고르면 부르지 않음', () => {
   const dep = DEP, p = (now, o = {}) => planTransit({ route: BUSMID, cls: CLS, nowMin: now, walkTable: {}, departedMin: dep, ...o });
   const l1 = legOf(p(at(7, 41)), 1), l3 = legOf(p(at(7, 41)), 3);
   const now = l1.board + 1; // 2호선을 탄 뒤
@@ -199,11 +207,12 @@ test('다음 탈 환승 버스 · 부를지(기준 T = 정류장 도착 예상 +
   assert.deepEqual(midCheck(BUSMID, p(now), h, now, { kinds: SUBWAY_ONLY }), { ok: false, reason: 'not-transfer', i: 3 }, '지하철만: 서버도 부르지 않음');
   const T = l3.arrive + stdWait(BUSMID.legs[3]); // 배차 8분 → 표준 기다림 5분
   assert.equal(stdWait(BUSMID.legs[3]), 5);
-  assert.equal(midCheck(BUSMID, p(now), h, now).reason, 'not-yet', '2호선 타는 중 · 탑승 15분 전보다 이름');
-  assert.deepEqual(midCheck(BUSMID, p(T - 15), h, T - 15), { ok: true, i: 3, kind: 'bus', T, S: l3.board, clamped: false });
-  assert.equal(midCheck(BUSMID, p(T - 15.1), h, T - 15.1).reason, 'not-yet');
+  assert.equal(midCheck(BUSMID, p(now), h, now).reason, 'not-yet', '2호선 타는 중 · 탑승 20분 전보다 이름');
+  assert.deepEqual(midCheck(BUSMID, p(T - 20), h, T - 20), { ok: true, i: 3, kind: 'bus', T, S: l3.board, clamped: false });
+  assert.equal(midCheck(BUSMID, p(T - 20.1), h, T - 20.1).reason, 'not-yet');
   assert.equal(midCheck(BUSMID, p(T + 15.1), h, T + 15.1).reason, 'passed');
-  assert.equal(midCheck(BUSMID, p(now), { i: 3, at: 600 }, now).clamped, true, '표준값 범위 밖이면 표준값');
+  const far = midCheck(BUSMID, p(now), { i: 3, at: 600 }, now);
+  assert.deepEqual([far.clamped, far.T], [true, l3.board + 30], '표준값 범위 밖이면 가까운 끝(S+30)');
   assert.equal(midCheck(BUSMID, p(now), { i: 5, at: 511 }, now).reason, 'not-transfer', '마지막 국민대행 버스는 환승 구간이 아님');
 });
 

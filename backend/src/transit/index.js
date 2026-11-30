@@ -242,7 +242,7 @@ export function createLiveService({
   }
 
   /**
-   * v2.7.0 환승 버스(서울시 정류장)의 정류장 도착 — midLive.js가 '출발했어요!' 뒤 · 탈 때 ±15분 · 한 곳일 때만 부름.
+   * v2.7.0 환승 버스(서울시 정류장)의 정류장 도착 — midLive.js가 '출발했어요!' 뒤 · 탈 때 20분 전 ~ 15분 뒤(v2.8.1) · 한 곳일 때만 부름.
    *   60초 안에 받은 값은 다시 씀(환승 버스용 보관 · 사용자끼리 나눔) · 첫 · 마지막 버스가 30초 안에 받은 값이 있으면 그것(몫을 쓰지 않음) ·
    *   한도 초과로 쉬는 중 · 오늘 정류소정보조회가 보호선(800)에 닿음 · 하루 몫을 다 씀 → 부르지 않음(source 'cap') · 못 받은 결과도 60초 동안 다시 부르지 않음
    * @returns {Promise<{ source:'seoul'|'cap'|'off'|'nodata'|'error', reason?, arrivals, ageSec? }>}  arrivals의 도착 예정(초)은 ageSec 전 값
