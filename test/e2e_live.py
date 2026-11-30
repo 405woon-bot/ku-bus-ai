@@ -972,7 +972,7 @@ with sync_playwright() as p:
           chg.get('rev', {}).get('timetable') == me['rev']['timetable'] + 1 and len(mine(t3)) == 1 and 'depart' in mine(t3)[0]['types'], json.dumps([chg, mine(t3)], ensure_ascii=False)[:300])
     hs = api(cdup, 8801, 'x', 'GET', '/api/health')['scheduler']
     check('[v2.8.0] /api/health scheduler.users(전체 · 계산 · 알림 구독 없음 · 알림 꺼짐 · 쉼) · sleep(7일 · 켜짐 · 시작점) — 개수만',
-          hs['users']['noPush'] >= 3 and hs['users']['planned'] >= 1 and hs['users']['asleep'] == 0 and hs['users']['total'] == hs['users']['planned'] + hs['users']['noPush'] + hs['users']['notifyOff'] + hs['users']['asleep']
+          hs['users']['noPush'] >= 3 and hs['users']['planned'] >= 1 and hs['users']['asleep'] == 0 and hs['users']['total'] == hs['users']['planned'] + hs['users']['noPush'] + hs['users']['notifyOff'] + hs['users']['asleep'] + hs['users'].get('linked', 0)
           and hs['sleep']['days'] == 7 and hs['sleep']['on'] is True and bool(hs['sleep']['since']) and dup not in json.dumps(hs), json.dumps(hs, ensure_ascii=False)[:300])
     cdup.close()
     # 저장 충돌: 같은 사용자 번호를 쓰는 두 화면(아이폰 Safari · 홈 화면 앱처럼) — B가 먼저 저장 → 오래 열어 둔 A의 저장은 409 → A는 서버 값으로 바꾸고 안내
@@ -1012,6 +1012,155 @@ with sync_playwright() as p:
     check('[v2.8.0] 앱으로 돌아오면(1분 넘게 지난 뒤) 다른 화면에서 바꾼 설정(알림 5분 전)을 받아 옴 · 쓰기 없이',
           rb2.value.status == 200 and notify(pa, 5).get_attribute('aria-checked') == 'true' and margin(pa, 10).get_attribute('aria-checked') == 'true' and pa_writes == [] and not errs, f'{rb2.value.status} {pa_writes} {errs}')
     ca.close(); cbb.close()
+
+    # ── v2.8.2 기기 연결(승인한 설계안 4장): 두 브라우저를 아이폰 · 아이패드로 — 코드 만들기 → 코드 입력 → 확인 창 → 연결 → 같은 시간표 →
+    #    한쪽 수정이 다른 쪽에 → 빼기 → (다시 연결) → 모두 삭제. 시간표 · 기기 · 코드는 시험용 값
+    ts = int(time.time())
+    PH, PD = f'e2eph{ts}', f'e2epd{ts}'
+    def lcontext(uid_, dev):  # 사용자 번호는 처음 한 번만 넣음(모두 삭제 뒤 새 번호로 시작하는지 보려고 — 새로 고쳐도 다시 넣지 않음)
+        c_ = b.new_context(**p.devices[dev])
+        c_.grant_permissions(['notifications', 'clipboard-read', 'clipboard-write'], origin='http://localhost:8801')
+        c_.add_init_script(f"try{{if(!sessionStorage.getItem('__e2e_seeded')){{localStorage.setItem('kubusai:user','{uid_}');sessionStorage.setItem('__e2e_seeded','1')}}}}catch(e){{}}" + PUSH_STUB)
+        return c_
+    cph = lcontext(PH, 'iPhone 13'); cpd = lcontext(PD, 'iPad Pro 11')
+    api(cph, 8801, PH, 'PUT', '/api/me/timetable', {'classes': [CLASS, {**CLASS, 'name': '운영체제', 'day': 1}]})
+    api(cph, 8801, PH, 'PATCH', '/api/me', {'stop': {'arsId': '08901', 'name': '정릉시장'}})
+    api(cpd, 8801, PD, 'PUT', '/api/me/timetable', {'classes': [{**CLASS, 'name': '선형대수', 'day': 3}]})
+    lst0 = datetime.datetime.fromisoformat(api(cph, 8801, PH, 'GET', '/api/wake')['now'].replace('Z', '+00:00')).astimezone(KST)
+    hid0 = api(cph, 8801, 'x', 'GET', '/api/health')['identity']
+    pph = cph.new_page(); ppd = cpd.new_page(); errs = []
+    for pgx in (pph, ppd):
+        pgx.on('pageerror', lambda e: errs.append(str(e)))
+        pgx.clock.install(time=lst0); pgx.goto('http://localhost:8801/#settings')
+    g1 = pph.get_by_test_id('device-link'); g2 = ppd.get_by_test_id('device-link')
+    stl = lambda g, v: g.page.wait_for_function(f"() => document.querySelector('[data-testid=device-link]')?.dataset.state === '{v}'", timeout=10000)
+    stl(g1, 'single'); stl(g2, 'single')
+    t1 = flat(g1.inner_text())
+    check('[v2.8.2] 아이폰 설정 › 기기 연결(처음): 이 기기 · 아이폰 · 브라우저 · 연결 안 됨 · 안내 · 두 단추(승인한 문구) · 데이터 · 서버 연결 아래 · 내 데이터 위',
+          t1 == '기기 연결 폰 이 기기 아이폰 · 브라우저 · 이 기기의 기록을 써요 연결 안 됨 아이패드 · 노트북에서 같은 시간표 · 경로를 쓰려면, 여기서 코드를 만들어 그 기기에 입력해요. 연결 코드 만들기 코드 입력해서 연결'
+          and pph.evaluate("() => { const s = [...document.querySelectorAll('main section')].map((x) => x.dataset.testid || x.getAttribute('aria-label') || x.querySelector('h2')?.innerText); const i = s.indexOf('device-link'); return s[i - 1] === '데이터 · 서버 연결' && s[i + 1] === 'mydata'; }"), t1)
+    check('[v2.8.2] 아이패드에서는 안내의 다른 기기 이름이 아이폰 · 노트북', '아이패드 · 브라우저 · 이 기기의 기록을 써요' in flat(g2.inner_text()) and '아이폰 · 노트북에서 같은 시간표' in flat(g2.inner_text()), flat(g2.inner_text()))
+    g1.get_by_test_id('link-make').click(); stl(g1, 'code')
+    code = g1.get_by_test_id('link-code').inner_text().strip()
+    left = g1.get_by_test_id('link-code-left').inner_text()
+    g1.scroll_into_view_if_needed(); g1.screenshot(path=str(OUT / 'live_iphone13_link_code.png'))
+    g1.get_by_test_id('link-copy').click(); pph.wait_for_timeout(300)
+    clip = pph.evaluate('navigator.clipboard.readText()')
+    t1 = flat(g1.inner_text())
+    check('[v2.8.2] 연결 코드: 4자-4자(0 · O · 1 · I · L 없음) · 10분 · 한 번만 · [복사] → 클립보드 · 넣는 순서 · 주의(승인한 문구)',
+          re.fullmatch(r'[2-9A-HJKMNP-Z]{4}-[2-9A-HJKMNP-Z]{4}', code) is not None and re.fullmatch(r'(10:00|9:[45]\d) 남음 · 한 번만 쓸 수 있어요', left) is not None and clip == code
+          and '복사했어요' in t1 and '아이패드 · 노트북에서 KU BUS AI를 열고 설정 › 기기 연결 › [코드 입력해서 연결] 이 코드를 넣어요 이 코드는 사용자 번호가 아니에요. 그래도 다른 사람에게 보내지 마세요. 코드를 넣은 기기는 내 시간표 · 경로 · 출발 기록을 같이 봐요. 코드 취소' in t1,
+          f'{code} {left} {clip} {t1}')
+    # 아이패드: 코드 입력 — 틀린 코드(형식은 맞음) → 남은 횟수 · 소문자 · 띄어쓰기로 넣어도 맞춤 → 확인 창
+    g2.get_by_test_id('link-enter-open').click(); stl(g2, 'enter')
+    inp = g2.get_by_test_id('link-input')
+    wrong = 'ZZZZ-ZZZZ' if code != 'ZZZZ-ZZZZ' else 'YYYY-YYYY'
+    inp.fill(wrong); g2.get_by_test_id('link-check').click(); g2.get_by_test_id('link-error').wait_for(timeout=5000)
+    werr = flat(g2.get_by_test_id('link-error').inner_text())
+    inp.fill(''); inp.type(code.lower().replace('-', ' ')); typed = inp.input_value()
+    g2.get_by_test_id('link-check').click()
+    dlg = ppd.get_by_role('dialog'); dlg.wait_for(timeout=5000)
+    dfrom = flat(ppd.get_by_test_id('link-from').inner_text()); dmine = flat(ppd.get_by_test_id('link-mine').inner_text())
+    ppd.screenshot(path=str(OUT / 'live_ipad_link_confirm.png'))
+    hh = re.search(r'오늘 (\d\d:\d\d)', dfrom)
+    check('[v2.8.2] 코드 입력: 틀리면 남은 횟수 4번 · 소문자 · 띄어쓰기도 맞춤 → 확인 창(코드는 아직 안 씀): 아이폰의 기록과 연결할까요? · 같이 쓸 기록(과목 수 · 정류장 · 마지막 수정 · 기기 1대) · 이 기기 기록 · 수업 이름 없음',
+          werr == '코드가 맞지 않아요. 다시 확인해 주세요. (남은 횟수 4번)' and typed == code and flat(dlg.locator('h2').inner_text()) == '아이폰의 기록과 연결할까요?'
+          and re.fullmatch(r'같이 쓸 기록 · 아이폰 시간표 2과목 · 정류장 정릉시장 마지막 수정 오늘 \d\d:\d\d · 연결된 기기 1대', dfrom) is not None
+          and dmine == '이 기기 기록 · 아이패드 시간표 1과목 지우지 않고 보관해요. 연결을 끊으면 이 기록으로 돌아가요.'
+          and '자료구조' not in flat(dlg.inner_text()) and '선형대수' not in flat(dlg.inner_text())
+          and '이 기기에서 켠 출발 알림은 같이 쓰는 기록의 알림으로 받아요(기기마다 따로 끌 수 있어요). K•CARD+ 캡처는 기기마다 따로예요.' in flat(dlg.inner_text())
+          and api(cph, 8801, PH, 'GET', '/api/me/link')['link']['code'] is not None, f'{werr} | {typed} | {dfrom} | {dmine}')
+    with ppd.expect_navigation(timeout=10000):
+        ppd.get_by_test_id('link-confirm').click()
+    toast = ppd.get_by_test_id('link-toast'); toast.wait_for(timeout=10000)
+    stl(g2, 'linked')
+    ppd.wait_for_function("() => (JSON.parse(localStorage.getItem('kubusai:v1') || '{}').classes || []).map((c) => c.name).join(',') === '자료구조,운영체제'", timeout=10000)
+    me_pd = api(cpd, 8801, PD, 'GET', '/api/me'); me_ph = api(cph, 8801, PH, 'GET', '/api/me')
+    check('[v2.8.2] [연결하기] → 아이패드 새로 엶: ✓ 아이폰과 연결했어요 · 같은 시간표 · 경로를 써요 · 같은 기록을 쓰는 기기 2대 · 아이폰 시간표(2과목)로 바뀜 · 주소에 표시 없음 · 사용자 번호 그대로',
+          flat(toast.inner_text()) == '아이폰과 연결했어요 · 같은 시간표 · 경로를 써요' and 'link=' not in ppd.url and ppd.url.endswith('#settings')
+          and flat(g2.get_by_test_id('link-head').inner_text()) == '같은 기록을 쓰는 기기 2대'
+          and [c['name'] for c in me_pd['classes']] == ['자료구조', '운영체제'] and me_pd['classes'] == me_ph['classes'] and me_pd['stop']['name'] == '정릉시장'
+          and ppd.evaluate("localStorage.getItem('kubusai:user')") == PD and not errs, f'{flat(toast.inner_text())} {ppd.url} {errs}')
+    rows2 = [flat(x) for x in g2.get_by_test_id('link-device').all_inner_texts()]
+    g2.scroll_into_view_if_needed(); ppd.screenshot(path=str(OUT / 'live_ipad_linked.png'))
+    check('[v2.8.2] 아이패드의 기기 목록: 이 기기 먼저 · 아이폰은 [빼기] · 열었어요(오늘)',
+          rows2 == ['패드 아이패드 이 기기 브라우저 · 오늘 열었어요', '폰 아이폰 브라우저 · 오늘 열었어요 빼기'], json.dumps(rows2, ensure_ascii=False))
+    # 아이폰: 5초마다 확인 → '아이패드와 연결했어요' · 연결한 뒤 목록
+    jn = g1.get_by_test_id('link-joined'); jn.wait_for(timeout=12000); stl(g1, 'linked')
+    rows1 = [flat(x) for x in g1.get_by_test_id('link-device').all_inner_texts()]
+    check('[v2.8.2] 아이폰(코드를 만든 기기): 5초마다 확인해 아이패드와 연결했어요 · 같은 기록을 쓰는 기기 2대 · 연결됨 · 잃어버린 기기 안내',
+          flat(jn.inner_text()) == '아이패드와 연결했어요' and rows1 == ['폰 아이폰 이 기기 브라우저 · 오늘 열었어요', '패드 아이패드 브라우저 · 오늘 열었어요 빼기']
+          and '같은 기록을 쓰는 기기 2대 서버는 이 기록 하나로 출발 알림을 계산해요 연결됨' in flat(g1.inner_text())
+          and '잃어버린 기기는 다른 기기에서 [빼기]를 누르면 바로 이 기록을 못 봐요. 연결 코드 만들기 이 기기 연결 끊기' in flat(g1.inner_text()), json.dumps(rows1, ensure_ascii=False))
+    hl = api(cph, 8801, 'x', 'GET', '/api/health')
+    check('[v2.8.2] /api/health: identity.accounts · linkedDevices +1 · +2 · link(연결 1 · 잘못 넣은 횟수 1 · 잠금 없음) — 개수만(번호 · 코드 없음)',
+          hl['identity']['accounts'] == hid0.get('accounts', 0) + 1 and hl['identity']['linkedDevices'] == hid0.get('linkedDevices', 0) + 2
+          and hl['link']['linked'] >= 1 and hl['link']['failedTries'] >= 1 and hl['link']['locked'] is False and code not in json.dumps(hl) and PH not in json.dumps(hl), json.dumps(hl['link']))
+    # 한쪽(아이패드)에서 바꾸면 다른 쪽(아이폰)이 앱으로 돌아올 때 받아 옴
+    margin = lambda pgx, m: pgx.get_by_role('radiogroup', name='수업 시작 전 여유').get_by_role('radio', name=f'{m}분', exact=True)
+    with ppd.expect_response(lambda r: r.request.method == 'PATCH' and r.url.endswith('/api/me')) as rpd:
+        margin(ppd, 10).click()
+    pph.clock.fast_forward(61_000)
+    pph.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+    pph.wait_for_function("() => document.querySelector('[role=radiogroup][aria-label=\"수업 시작 전 여유\"] [aria-checked=\"true\"]')?.innerText === '10분'", timeout=8000)
+    tk = api(cph, 8801, 'x', 'POST', '/__e2e/tick')
+    check('[v2.8.2] 같은 기록: 아이패드에서 바꾼 여유 10분이 아이폰에(돌아올 때) · 서버는 공유 기록 하나만 계산(연결된 기기 기록은 linked로 셈)',
+          rpd.value.status == 200 and margin(pph, 10).get_attribute('aria-checked') == 'true' and api(cph, 8801, PH, 'GET', '/api/me')['prefs']['marginMin'] == 10
+          and tk['users']['linked'] >= 2, f"{rpd.value.status} {tk['users']}")
+    # 빼기: 아이폰에서 아이패드를 뺌 → 확인 창(승인한 문구) → 목록 1대
+    g1.get_by_test_id('link-remove').click()
+    sh = pph.get_by_role('dialog'); sh.wait_for(timeout=5000)
+    shtxt = flat(sh.inner_text())
+    pph.get_by_test_id('link-remove-sheet-run').click(); sh.wait_for(state='detached', timeout=5000)
+    check('[v2.8.2] 빼기 확인: 아이패드를 뺄까요? · 연결 전 기록으로 · 다음에 열 때 지움 → 목록 1대',
+          shtxt == '아이패드를 뺄까요? 아이패드는 연결 전 기록으로 돌아가요. 같이 쓰는 시간표 · 경로는 그대로예요. 아이패드에 남은 복사본은 아이패드를 다음에 열 때 지워요. 빼기 취소'
+          and flat(g1.get_by_test_id('link-head').inner_text()) == '같은 기록을 쓰는 기기 1대' and g1.get_by_test_id('link-device').count() == 1, shtxt)
+    # 아이패드: 다음에 열 때 '다른 기기에서 이 기기를 뺐어요…' → 연결 전 기록(선형대수)으로 · 사용자 번호 그대로
+    ppd.reload()
+    toast = ppd.get_by_test_id('link-toast'); toast.wait_for(timeout=10000)
+    ppd.wait_for_function("() => (JSON.parse(localStorage.getItem('kubusai:v1') || '{}').classes || []).map((c) => c.name).join(',') === '선형대수'", timeout=10000)
+    me_pd = api(cpd, 8801, PD, 'GET', '/api/me')
+    check('[v2.8.2] 빼진 기기(아이패드)를 열면: 다른 기기에서 이 기기를 뺐어요. 연결 전 기록으로 돌아왔어요. · 시간표 선형대수 · 표시 지움(쓰기 가능) · 사용자 번호 그대로',
+          flat(toast.inner_text()) == '다른 기기에서 이 기기를 뺐어요. 연결 전 기록으로 돌아왔어요.' and 'link=' not in ppd.url
+          and [c['name'] for c in me_pd['classes']] == ['선형대수'] and me_pd.get('clearLocal') is None and me_pd['link']['linked'] is False
+          and ppd.evaluate("localStorage.getItem('kubusai:user')") == PD and not errs, f'{flat(toast.inner_text())} {ppd.url} {me_pd.get("clearLocal")} {errs}')
+    # 다시 연결(서버로 바로) → 아이폰에서 내 데이터 모두 삭제(연결된 기기 2대 문구) → 아이패드를 열면 처음 상태로
+    relink = lambda: api(cpd, 8801, PD, 'POST', '/api/me/link', {'code': api(cph, 8801, PH, 'POST', '/api/me/link/code', {'device': {'kind': 'iPhone', 'app': 'browser'}})['code'], 'confirm': True, 'device': {'kind': 'iPad', 'app': 'browser'}})
+    rl0 = relink()
+    ppd.goto('http://localhost:8801/#settings'); stl(g2, 'linked')
+    ppd.wait_for_function("() => (JSON.parse(localStorage.getItem('kubusai:v1') || '{}').classes || []).map((c) => c.name).join(',') === '자료구조,운영체제'", timeout=10000)
+    g2.get_by_test_id('link-unlink').click()
+    sh = ppd.get_by_role('dialog'); sh.wait_for(timeout=5000)
+    shtxt = flat(sh.inner_text())
+    with ppd.expect_navigation(timeout=10000):
+        ppd.get_by_test_id('link-unlink-sheet-run').click()
+    stl(g2, 'single')
+    ppd.wait_for_function("() => (JSON.parse(localStorage.getItem('kubusai:v1') || '{}').classes || []).map((c) => c.name).join(',') === '선형대수'", timeout=10000)
+    me_pd = api(cpd, 8801, PD, 'GET', '/api/me')
+    check('[v2.8.2] 이 기기 연결 끊기(아이패드): 확인 창(연결 전 기록 시간표 1과목 · 출발 알림 다시) → 새로 엶 · 연결 안 됨 · 연결 전 기록(선형대수) · 같이 쓰던 기록은 아이폰에 그대로',
+          rl0.get('ok') is True and shtxt == '이 기기 연결을 끊을까요? 이 기기는 연결 전 기록(시간표 1과목)으로 돌아가요. 같이 쓰던 기록은 다른 기기에 그대로 있어요. 이 기기의 출발 알림은 다시 켜 주세요. 연결 끊기 취소'
+          and 'link=' not in ppd.url and ppd.url.endswith('#settings') and [c['name'] for c in me_pd['classes']] == ['선형대수'] and me_pd['link']['linked'] is False
+          and [c['name'] for c in api(cph, 8801, PH, 'GET', '/api/me')['classes']] == ['자료구조', '운영체제'] and ppd.get_by_test_id('link-toast').count() == 0 and not errs, f'{shtxt} {ppd.url} {errs}')
+    rl = relink()
+    pph.reload(); stl(g1, 'linked')
+    pph.get_by_test_id('delete-all').click()
+    dd = pph.get_by_test_id('delete-dialog'); dd.wait_for(timeout=5000)
+    dl_txt = flat(pph.get_by_test_id('delete-linked').inner_text())
+    pph.get_by_test_id('delete-input').fill('삭제')
+    with pph.expect_navigation(timeout=20000):
+        pph.get_by_test_id('delete-confirm').click()
+    pph.get_by_test_id('deleted-note').wait_for(timeout=10000)
+    ppd.reload()
+    toast = ppd.get_by_test_id('link-toast'); toast.wait_for(timeout=15000)
+    ppd.get_by_test_id('onboarding').wait_for(timeout=10000)
+    new_pd = ppd.evaluate("localStorage.getItem('kubusai:user')")
+    hl2 = api(cph, 8801, 'x', 'GET', '/api/health')['identity']
+    check('[v2.8.2] 모두 삭제(연결됨): 연결된 기기 2대(아이폰 · 아이패드) 문구 → 누른 기기 처음 화면 · 다른 기기(아이패드)를 열면 다른 기기에서 내 데이터를 모두 지웠어요… · 새 사용자 · 공유 기록 지움',
+          rl.get('ok') is True and dl_txt == '연결된 기기 2대(아이폰 · 아이패드)가 같이 쓰는 기록과, 각 기기의 연결 전 기록이 모두 지워져요. 이 기기만 빼려면 [이 기기 연결 끊기]를 눌러 주세요.'
+          and flat(toast.inner_text()) == '다른 기기에서 내 데이터를 모두 지웠어요. 이 기기도 처음 상태로 바꿨어요.' and 'deleted=' not in ppd.url
+          and new_pd not in (None, PD) and ppd.get_by_test_id('deleted-note').count() == 0
+          and hl2['accounts'] == hid0.get('accounts', 0) and hl2['linkedDevices'] == hid0.get('linkedDevices', 0) and not errs, f'{dl_txt} | {flat(toast.inner_text())} {ppd.url} {new_pd} {hl2} {errs}')
+    cph.close(); cpd.close()
     b.close()
 
 print('\n'.join(res)); n = sum(r.startswith('FAIL') for r in res)

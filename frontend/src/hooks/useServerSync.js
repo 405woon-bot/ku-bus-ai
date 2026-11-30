@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { api } from '../lib/api.js';
+import { applyClearLocal } from '../lib/linkLocal.js';
 import { emptyPersonal } from '@shared/arrival.js';
 
 /**
@@ -13,6 +14,8 @@ export function mergeDeparture(server, local) {
 }
 
 // v2.8.0 앱으로 돌아왔을 때 서버 값을 다시 받는 간격(마지막으로 받은 지 1분이 넘었을 때만)
+// v2.8.2 서버가 알려 주는 '이 기기 복사본을 비워 주세요'(다른 기기가 이 기기를 뺐거나 모두 지움)
+const CLEAR = new Set(['removed', 'deleted']);
 export const REFRESH_AFTER_MS = 60_000;
 const J = (v) => JSON.stringify(v ?? null);
 /** 설정 묶음 — PATCH /api/me로 보내는 것(정류장 · 설정값 · 캠퍼스 걷는 시간) */
@@ -40,6 +43,8 @@ function learnedFrom(me, s) {
  *     이 화면은 그 값으로 바꾼 뒤 안내('다른 기기에서 바꾼 내용을 불러왔어요…') — 다른 기기의 새 변경을 덮어쓰지 않음
  *   · 저장은 칸(시간표 · 설정)마다 한 번에 하나씩 — 느린 연결에서 연달아 고쳐도 자기 저장끼리 겹치지 않음
  *   · 앱으로 돌아올 때(마지막으로 받은 지 1분이 넘었으면) 서버 값을 다시 받아 다른 기기에서 바꾼 것을 보여 줌(이 화면에 아직 안 보낸 것은 덮어쓰지 않음)
+ *   v2.8.2 기기 연결: 연결된 기기는 서버가 같이 쓰는 기록을 줌(이 훅은 그대로) · 서버가 clearLocal(빼짐 · 모두 지워짐)을 알려 주면 먼저 정리(lib/linkLocal.js) ·
+ *     서버 기록이 비었을 때 이 기기 값으로 되살리는 것은 서버 기록이 한 번도 저장된 적 없을 때(버전 번호 0)만
  * @returns {{ status:'off'|'loading'|'synced'|'error', pushSubscriptions:number, staleAt:number }}  staleAt: 다른 기기 값을 불러온 때(안내 띄우기용)
  */
 export function useServerSync(state, dispatch, enabled) {
@@ -90,6 +95,7 @@ export function useServerSync(state, dispatch, enabled) {
       setStatus('synced');
     }).catch((e) => {
       if (e?.status === 409 && e.kind === 'stale') onStale.current(k, e.data);
+      else if (e?.status === 409 && e.kind === 'clear-local') applyClearLocal(e.data?.clearLocal); // v2.8.2 다른 기기가 이 기기를 뺐거나 모두 지움
       else setStatus('error');
     }).finally(() => {
       busy.current = { ...busy.current, [k]: false };
@@ -100,11 +106,15 @@ export function useServerSync(state, dispatch, enabled) {
   useEffect(() => {
     if (!enabled) return;
     api.me().then(async (me) => {
+      // v2.8.2 다른 기기가 이 기기를 뺐거나(removed) 내 데이터를 모두 지웠으면(deleted): 이 기기 복사본을 서버로 올리지 않고 먼저 정리
+      if (CLEAR.has(me.clearLocal)) { await applyClearLocal(me.clearLocal); return; }
       const s = latest.current;
       setPushSubscriptions(me.pushSubscriptions || 0);
       rev.current = revOf(me);
       // 서버가 다시 시작되며 저장 내용을 잃었을 때(무료 호스팅의 임시 저장소 · 90일 자동 삭제 뒤 등): 이 기기에 있는 값을 서버로 되살림
-      const serverEmpty = !me.stop && !(me.classes || []).length;
+      //   v2.8.2 서버 기록이 한 번도 저장된 적 없을 때만(버전 번호 0 — 잃었거나 새 기록) · 다른 기기(연결된 기기 · 같은 번호의 홈 화면 앱)가
+      //   일부러 비운 시간표 · 정류장(버전 번호 1 이상)은 이 기기의 예전 복사본으로 되살리지 않음
+      const serverEmpty = !me.stop && !(me.classes || []).length && rev.current.timetable === 0 && rev.current.settings === 0;
       const learned = learnedFrom(me, s);
       if (serverEmpty && (s.stop || s.classes.length)) {
         const r1 = await api.saveTimetable(s.classes, rev.current.timetable);
@@ -142,6 +152,7 @@ export function useServerSync(state, dispatch, enabled) {
       if (document.visibilityState !== 'visible' || !loaded.current || Date.now() - lastLoad.current < REFRESH_AFTER_MS) return;
       lastLoad.current = Date.now();
       api.me().then((me) => {
+        if (CLEAR.has(me.clearLocal)) { applyClearLocal(me.clearLocal); return; } // v2.8.2
         const s = latest.current, r = revOf(me), patch = {};
         setPushSubscriptions(me.pushSubscriptions || 0);
         for (const [k, v] of Object.entries(learnedFrom(me, s))) if (J(v) !== J(s[k])) patch[k] = v;

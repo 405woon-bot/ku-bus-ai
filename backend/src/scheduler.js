@@ -10,14 +10,15 @@
 //     ② 설정 › 출발 알림 꺼짐 → 건너뜀
 //     ③ 앱을 SCHEDULER_SLEEP_DAYS(7)일 동안 열지 않음 → 쉼(sleep.js) — 쉬기 시작할 때 낮에 안내 알림 한 번 · 앱을 열면 다음 1분부터 다시
 //     ④ 나머지만 계산(planned)
+// - v2.8.2 기기 연결: 공유 기록에 연결된 기기의 기록(연결 전 기록 — 보관만)은 맨 먼저 건너뜀(linked) · 공유 기록 하나만 계산(알림은 공유 기록에서 감)
 import { planFor } from './planner.js';
 import { sendAndLog } from './push.js';
 
 export const MOCK_NOTE = ' (예시 교통 데이터 기준 · 실시간 아님)';
 const SEVERITY = { danger: 2, warn: 1 };
-const zeroUsers = () => ({ total: 0, planned: 0, noPush: 0, notifyOff: 0, asleep: 0 });
+const zeroUsers = () => ({ total: 0, planned: 0, noPush: 0, notifyOff: 0, asleep: 0, linked: 0 });
 
-export function createScheduler({ store, provider, pusher, now = () => new Date(), intervalMs = 60000, windowMin = 180, pushWhenMock = 'label', log = console, subway = null, gyeonggi = null, warmer = null, sleep = null }) {
+export function createScheduler({ store, provider, pusher, now = () => new Date(), intervalMs = 60000, windowMin = 180, pushWhenMock = 'label', log = console, subway = null, gyeonggi = null, warmer = null, sleep = null, links = null }) {
   let timer = null, running = false;
   const stats = { lastTickAt: null, ticks: 0, sent: 0, skippedMock: 0, lastError: null, users: null };
 
@@ -38,6 +39,8 @@ export function createScheduler({ store, provider, pusher, now = () => new Date(
     try {
       for (const [userId, user] of store.users()) {
         users.total++;
+        // v2.8.2 공유 기록에 연결된 기기의 기록 → 건너뜀(그 기기 알림은 공유 기록에서)
+        if (links?.isLinkedDevice(userId, user)) { users.linked++; continue; }
         // v2.8.0 ① · ② 알림을 보낼 곳이 없거나 출발 알림을 껐으면 계산하지 않음
         if (!user?.push?.length) { users.noPush++; continue; }
         if (user.prefs?.notify === false) { users.notifyOff++; continue; }
@@ -75,7 +78,7 @@ export function createScheduler({ store, provider, pusher, now = () => new Date(
   }
   return {
     tick,
-    // v2.8.0 users: 마지막 1분에 본 기록 수(전체 · 계산 · 알림 구독 없음 · 출발 알림 꺼짐 · 쉼) · sleep: 쉬기 설정 · 안내 알림 수 — 개수만
+    // v2.8.0 users: 마지막 1분에 본 기록 수(전체 · 계산 · 알림 구독 없음 · 출발 알림 꺼짐 · 쉼 · v2.8.2 연결된 기기) · sleep: 쉬기 설정 · 안내 알림 수 — 개수만
     status: () => ({ running: Boolean(timer), intervalSec: intervalMs / 1000, windowMin, pushWhenMock, ...stats, users: stats.users ? { ...stats.users } : null, sleep: sleep?.health?.() ?? null }),
     start() { if (!timer) { timer = setInterval(tick, intervalMs); tick(); } return this; },
     stop() { clearInterval(timer); timer = null; },

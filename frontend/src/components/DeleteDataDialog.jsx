@@ -1,15 +1,17 @@
 // v2.2.5 '내 데이터 모두 삭제' 확인 창(설정 › 내 데이터). 승인한 미리보기(2026-11-23) + '삭제'를 직접 입력해야 버튼이 켜짐.
+//   v2.8.2 연결된 기기면 맨 위에 '연결된 기기 3대(아이폰 · 아이패드 · PC)가 같이 쓰는 기록과 …'(승인한 설계 미리보기 4-3의 7 그대로) — 확인 방식은 그대로
 //   서버 기록을 먼저 지우고, 성공했을 때만 이 기기 값을 지움(lib/wipe.js). 지우는 동안에는 닫거나 다시 누를 수 없음.
 //   지우기는 빨간 [모두 삭제] 버튼을 눌렀을 때만 — 입력칸에서 키보드의 완료/Enter를 눌러도 지우지 않음(키보드만 내림).
 import { useEffect, useId, useRef, useState } from 'react';
 import { Button, IconAlert, IconTrash, Modal, inputCls } from './ui.jsx';
 import { deleteMyData } from '../lib/wipe.js';
+import { LINK_UI } from '@shared/deviceLink.js';
 
 export const CONFIRM_WORD = '삭제';
 /** 입력이 확인 문구와 같은지(앞뒤 공백 · 한글 조합 방식 차이는 무시) */
 export const confirmed = (text) => String(text ?? '').normalize('NFC').trim() === CONFIRM_WORD;
 
-export default function DeleteDataDialog({ mode, onClose, run = deleteMyData }) {
+export default function DeleteDataDialog({ mode, onClose, run = deleteMyData, linkedNames = null }) {
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
@@ -47,6 +49,10 @@ export default function DeleteDataDialog({ mode, onClose, run = deleteMyData }) 
         {mode !== 'api' && (
           <p className="inline-flex h-6 items-center justify-self-start whitespace-nowrap rounded-md border border-dashed border-ink-muted px-2 text-xs font-semibold text-ink-muted">미리보기 · 서버 없음: 이 화면의 예시 값만 지워요</p>
         )}
+        {linkedNames?.length > 0 && (() => {
+          const t = LINK_UI.deleteLinked(linkedNames);
+          return <p data-testid="delete-linked" className="rounded-xl border border-danger bg-danger-soft px-3 py-2.5 text-[13.5px] leading-relaxed text-ink"><b>{t.lead}</b>{t.rest}</p>;
+        })()}
         <p className="text-[15px] font-bold text-danger">지우면 되돌릴 수 없어요.</p>
         <div className="grid gap-2 rounded-xl border border-line bg-surface px-3.5 py-3 text-[13px] leading-relaxed">
           <div><p className="font-bold">서버에서 지워요</p><p className="text-ink-muted">시간표 · 탑승 정류장 · 출발지 · 설정 · 알림 구독 · 알림 · 도착 기록</p></div>

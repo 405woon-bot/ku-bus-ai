@@ -40,7 +40,7 @@ export const defaultUser = () => ({
   primaryRouteId: '171',
   settings: { marginMin: DEFAULT_MARGIN_MIN, notifyBeforeMin: DEFAULT_NOTIFY_BEFORE_MIN },
   walkOverrides: {},
-  push: [],        // Web Push 구독(기기별, 최대 5개) + 기기 정보 · 수신 확인 시각
+  push: [],        // Web Push 구독(기기별, 최대 8개 — v2.8.2, 예전 5개) + 기기 정보 · 수신 확인 시각 · (v2.8.2 공유 기록이면) 어느 기기 것인지 dev
   pushLog: [],     // 보낸 알림(테스트 · 출발 알림) 기록 — 서비스 워커가 '받았음'을 알리면 ackAt
   fired: {},       // `${dateKey}:${classId}`(환승 경로는 끝에 ':transit') → 보낸 알림 기록
   handoff: null,   // 홈 화면 앱으로 설정 이어받기 코드 { token, exp, usedAt }
@@ -65,9 +65,11 @@ export const defaultUser = () => ({
 /** v2.8.0 버전 번호(예전 기록은 0) */
 export const revOf = (u) => ({ timetable: Number(u?.rev?.timetable) || 0, settings: Number(u?.rev?.settings) || 0 });
 
+// v2.8.2 한 기록의 알림 구독 상한(예전 5개) — 기기를 연결하면 공유 기록 하나에 여러 기기(Safari · 홈 화면 앱)의 구독이 모임
+export const PUSH_MAX = 8;
 const DAY_KEY = /^\d{4}-\d{2}-\d{2}$/;
 /**
- * 기록이 끝없이 커지지 않게: '보낸 알림' 기록은 가장 최근 날짜에서 3일 안의 것만 · 구독은 최근 5개 · 알림 로그는 최근 8개 · 도착 기록은 최근 20개
+ * 기록이 끝없이 커지지 않게: '보낸 알림' 기록은 가장 최근 날짜에서 3일 안의 것만 · 구독은 최근 8개(v2.8.2 — 예전 5개) · 알림 로그는 최근 8개 · 도착 기록은 최근 20개
  * (서버 시계 대신 기록 안의 날짜를 기준으로 해서, 시계를 바꿔 끼우는 테스트 · FAKE_NOW에서도 같은 결과)
  */
 export function tidyUser(u) {
@@ -76,7 +78,7 @@ export function tidyUser(u) {
     const cutoff = new Date(Date.parse(`${days[days.length - 1]}T00:00:00Z`) - 3 * 86400_000).toISOString().slice(0, 10);
     for (const k of Object.keys(u.fired)) { const d = k.slice(0, 10); if (DAY_KEY.test(d) && d < cutoff) delete u.fired[k]; }
   }
-  if (Array.isArray(u.push) && u.push.length > 5) u.push = u.push.slice(-5);
+  if (Array.isArray(u.push) && u.push.length > PUSH_MAX) u.push = u.push.slice(-PUSH_MAX);
   if (Array.isArray(u.pushLog) && u.pushLog.length > 8) u.pushLog = u.pushLog.slice(-8);
   if (Array.isArray(u.arrivals) && u.arrivals.length > ARRIVAL.keep) u.arrivals = u.arrivals.slice(-ARRIVAL.keep);
   return u;

@@ -60,14 +60,19 @@ export async function deleteMyData({ mode, reload = (url) => window.location.rep
   return { ok: true };
 }
 
-/** 앱을 열 때: 방금 '모두 삭제'로 돌아왔는지(주소의 ?deleted=1) — 주소에서는 지움(못 지우는 환경이어도 안내는 보여 줌) */
+/**
+ * 앱을 열 때: 방금 '모두 삭제'로 돌아왔는지(주소의 ?deleted=1 → 'self') ·
+ *   v2.8.2 연결된 다른 기기가 모두 지워 이 기기도 처음 상태로 바꿨는지(?deleted=other → 'other') — 주소에서는 지움(못 지우는 환경이어도 안내는 보여 줌)
+ * @returns {false | 'self' | 'other'}
+ */
 export function consumeDeletedFlag() {
   let url;
   try { url = new URL(window.location.href); } catch { return false; }
-  if (url.searchParams.get(DONE_PARAM) !== '1') return false;
+  const v = url.searchParams.get(DONE_PARAM);
+  if (v !== '1' && v !== 'other') return false;
   try {
     url.searchParams.delete(DONE_PARAM);
     window.history.replaceState(window.history.state, '', url.pathname + url.search + url.hash);
   } catch { /* 주소를 바꿀 수 없는 환경(파일로 연 미리보기 등) — 새로 고치면 안내가 한 번 더 보일 뿐 */ }
-  return true;
+  return v === 'other' ? 'other' : 'self';
 }

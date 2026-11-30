@@ -30,6 +30,7 @@ import AlarmToasts from './components/AlarmToasts.jsx';
 import { InstallBar, InstallSheet } from './components/InstallGuide.jsx';
 import KCardViewer from './components/KCardViewer.jsx';
 import { IconCheck } from './components/ui.jsx';
+import { LINK_TEXT, deviceName } from '@shared/deviceLink.js';
 
 const readTab = () => { try { const h = window.location.hash.slice(1); return TABS.some((t) => t.id === h) ? h : 'home'; } catch { return 'home'; } };
 
@@ -88,7 +89,7 @@ function useHandoffLink(enabled) {
   }, [enabled]);
 }
 
-export default function App({ handoff = null, deleted = false }) {
+export default function App({ handoff = null, deleted = false, linkFlag = null }) {
   const [state, dispatch] = useAppState();
   const sync = useServerSync(state, dispatch, MODE === 'api');
   const [tab, go] = useTab();
@@ -162,8 +163,21 @@ export default function App({ handoff = null, deleted = false }) {
   const [staleToast, setStaleToast] = useState(false);
   useEffect(() => { if (!sync.staleAt) return undefined; setStaleToast(true); const t = setTimeout(() => setStaleToast(false), 8000); return () => clearTimeout(t); }, [sync.staleAt]);
   // v2.2.5 '내 데이터 모두 삭제' 뒤 처음 화면: 맨 위 완료 안내(12초)
-  const [deletedNote, setDeletedNote] = useState(Boolean(deleted));
+  const [deletedNote, setDeletedNote] = useState(deleted === true || deleted === 'self');
   useEffect(() => { if (!deletedNote) return undefined; const t = setTimeout(() => setDeletedNote(false), 12000); return () => clearTimeout(t); }, [deletedNote]);
+  // v2.8.2 기기 연결 뒤 새로 열렸을 때 안내(승인한 설계 미리보기 4-3의 5 · 8 그대로): 코드를 넣어 연결(6초) · 다른 기기가 이 기기를 뺌 · 다른 기기가 모두 지움(10초)
+  const [linkToast, setLinkToast] = useState(() => (
+    linkFlag?.type === 'joined' ? { ok: true, text: LINK_TEXT.joined(deviceName(linkFlag.from)) }
+      : linkFlag?.type === 'removed' ? { ok: false, text: LINK_TEXT.removed }
+        : deleted === 'other' ? { ok: false, text: LINK_TEXT.deleted } : null));
+  useEffect(() => { if (!linkToast) return undefined; const t = setTimeout(() => setLinkToast(null), linkToast.ok ? 6000 : 10000); return () => clearTimeout(t); }, [linkToast]);
+  // 연결 · 연결 끊기 뒤에는 설정 › 기기 연결이 보이게(서버 값을 받아 화면 높이가 정해진 뒤 한 번)
+  const [scrollLink, setScrollLink] = useState(linkFlag?.type === 'joined' || linkFlag?.type === 'unlinked');
+  useEffect(() => {
+    if (!scrollLink || tab !== 'settings' || sync.status === 'loading') return undefined;
+    const t = setTimeout(() => { try { document.getElementById('device-link')?.scrollIntoView({ block: 'start' }); } catch { /* 무시 */ } setScrollLink(false); }, 300);
+    return () => clearTimeout(t);
+  }, [scrollLink, tab, sync.status]);
 
   const [hlKCard, setHlKCard] = useState(false);
   const goKCard = useCallback(() => { // 설정 · K•CARD+ 칸으로 이동해 잠깐 강조
@@ -209,6 +223,16 @@ export default function App({ handoff = null, deleted = false }) {
           <p className="flex items-center gap-2 rounded-2xl bg-[#13294B] px-3.5 py-2.5 text-[13.5px] font-semibold leading-snug text-white shadow-pop">
             <svg viewBox="0 0 24 24" className="h-4 w-4 shrink-0 text-[#8FE3AE]" aria-hidden="true"><path d="M5 12.5 10 17 19 7" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" /></svg>
             {handoff?.hasData ? 'Safari에서 쓰던 정류장 · 시간표를 그대로 가져왔어요' : 'Safari에서 쓰던 설정을 이어받았어요'}
+          </p>
+        </div>
+      )}
+      {linkToast && (
+        <div role="status" data-testid="link-toast" className="gutter fixed inset-x-0 top-[calc(64px+env(safe-area-inset-top,0px))] z-40 mx-auto max-w-[560px]">
+          <p className="flex items-center gap-2 rounded-2xl bg-[#13294B] px-3.5 py-2.5 text-[13.5px] font-semibold leading-snug text-white shadow-pop">
+            {linkToast.ok
+              ? <svg viewBox="0 0 24 24" className="h-4 w-4 shrink-0 text-[#8FE3AE]" aria-hidden="true"><path d="M5 12.5 10 17 19 7" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" /></svg>
+              : <svg viewBox="0 0 24 24" className="h-4 w-4 shrink-0 text-[#9CC3FF]" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" strokeWidth="2" /><path d="M12 11v5.5M12 7.6v.1" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" /></svg>}
+            {linkToast.text}
           </p>
         </div>
       )}

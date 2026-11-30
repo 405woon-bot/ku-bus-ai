@@ -4,6 +4,8 @@ import PushPanel from './PushPanel.jsx';
 import KCardSettings from './KCardSettings.jsx';
 import TransitSettings from './TransitSettings.jsx';
 import DeleteDataDialog from './DeleteDataDialog.jsx';
+import DeviceLinkGroup from './DeviceLink.jsx';
+import { useDeviceLink } from '../hooks/useDeviceLink.js';
 
 // v2.2.5 문의(데이터 정책 2026-11-23 확정): 오류 · 제안은 공개 게시판(GitHub Issues), 개인 기록에 관한 요청은 이메일
 export const ISSUES_URL = 'https://github.com/405woon-bot/ku-bus-ai/issues';
@@ -281,6 +283,8 @@ export default function SettingsScreen({ mode, state, dispatch, onPickStop, perm
   const [confirmReset, setConfirmReset] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const closeDelete = useCallback(() => setDeleteOpen(false), []);
+  // v2.8.2 기기 연결(데이터 · 서버 연결 아래, 내 데이터 위) — 내 데이터 모두 삭제 확인 창에도 연결된 기기를 알려 줌
+  const dl = useDeviceLink({ mode, info, state });
   // v2.1 정류장 직행은 '고급'(접힘) — 경로 없이 정류장으로만 안내 중이면 처음부터 펼쳐 둠
   const [advOpen, setAdvOpen] = useState(!transitOn && Boolean(state.stop));
   return (
@@ -346,8 +350,10 @@ export default function SettingsScreen({ mode, state, dispatch, onPickStop, perm
 
       <ServerGroup mode={mode} live={live} transitLive={transitLive} health={health} sync={sync} transitOn={transitOn} />
 
+      <DeviceLinkGroup dl={dl} />
+
       <MyDataGroup onDelete={() => setDeleteOpen(true)} />
-      {deleteOpen && <DeleteDataDialog mode={mode} onClose={closeDelete} />}
+      {deleteOpen && <DeleteDataDialog mode={mode} onClose={closeDelete} linkedNames={dl.linkedNames} />}
 
       <Group title="정보">
         {mode === 'sample' && (

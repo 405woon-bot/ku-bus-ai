@@ -80,4 +80,15 @@ export const api = {
   claimHandoff: (token) => req('POST', '/api/handoff/claim', { token }, { auth: false }), // 받기 전에는 사용자 ID를 만들지 않음
   // v2.2.5 '내 데이터 모두 삭제' — 서버가 외부 DB에서도 지운 뒤에 성공으로 답함(서버가 잠들어 있으면 깨어나는 데 걸리는 시간까지 넉넉히 45초)
   deleteMe: () => req('DELETE', '/api/me', { confirm: '삭제' }, { whileHalted: true, timeoutMs: 45000 }),
+  // v2.8.2 기기 연결(설정 › 기기 연결) — device: { kind: 'iPhone'|'iPad'|'Android'|'PC', app: 'app'|'browser' }(이 기기 표시용 · 번호 아님)
+  //   오류는 kind(format · wrong · expired · used · locked · empty · already-linked · same · full)로 — 화면 문구는 shared/deviceLink.js의 linkErrorText
+  linkInfo: (device = null) => req('GET', device ? `/api/me/link?kind=${encodeURIComponent(device.kind)}&app=${encodeURIComponent(device.app)}` : '/api/me/link'),
+  linkCode: (device) => req('POST', '/api/me/link/code', { device }),
+  linkCancel: () => req('DELETE', '/api/me/link/code'),
+  linkCheck: (code, device) => req('POST', '/api/me/link/check', { code, device }), // 코드를 쓰지 않고 두 기록 요약만
+  link: (code, device) => req('POST', '/api/me/link', { code, device, confirm: true }), // [연결하기]
+  unlink: () => req('POST', '/api/me/unlink', {}),
+  removeDevice: (handle) => req('POST', `/api/me/devices/${encodeURIComponent(handle)}/unlink`, {}),
+  // 다른 기기가 이 기기를 뺐거나 모두 지운 뒤: 기기 안 복사본을 비웠다고 알림(다른 요청을 멈춘 동안에도 보냄)
+  linkCleared: () => req('POST', '/api/me/link/cleared', {}, { whileHalted: true, timeoutMs: 10000 }),
 };

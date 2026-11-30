@@ -111,13 +111,13 @@ test('저장 실패: 바뀐 것을 남겨 두고 간격을 늘려 다시 · 상�
   s.stop();
 });
 
-test('환경변수가 없으면 임시 파일 저장소 · 정리: 3일 지난 보낸 알림 기록 · 구독 5개 · 로그 8개', () => {
+test('환경변수가 없으면 임시 파일 저장소 · 정리: 3일 지난 보낸 알림 기록 · 구독 8개(v2.8.2 — 예전 5개) · 로그 8개', () => {
   const s = createStoreFromEnv({ DATA_FILE: path.join(os.tmpdir(), `kubus-test-${process.pid}.json`) }, { log: quiet });
   assert.deepEqual([s.info().kind, s.info().loaded], ['file', true]);
   assert.equal(createStoreFromEnv({ UPSTASH_REDIS_REST_URL: UPSTASH_URL }, { log: quiet }).info().kind, 'file', '주소 · 토큰이 둘 다 있어야 외부 DB');
   assert.equal(createStore(null).info().kind, 'memory');
-  const u = { fired: { '2026-11-09:c1': {}, '2026-11-06:c1': {}, '2026-11-05:c1': {}, legacy: {} }, push: Array.from({ length: 7 }, (_, i) => ({ endpoint: `e${i}` })), pushLog: Array.from({ length: 11 }, (_, i) => ({ id: i })) };
+  const u = { fired: { '2026-11-09:c1': {}, '2026-11-06:c1': {}, '2026-11-05:c1': {}, legacy: {} }, push: Array.from({ length: 10 }, (_, i) => ({ endpoint: `e${i}` })), pushLog: Array.from({ length: 11 }, (_, i) => ({ id: i })) };
   tidyUser(u);
   assert.deepEqual(Object.keys(u.fired).sort(), ['2026-11-06:c1', '2026-11-09:c1', 'legacy']);
-  assert.deepEqual([u.push.length, u.push[0].endpoint, u.pushLog.length, u.pushLog[0].id], [5, 'e2', 8, 3]);
+  assert.deepEqual([u.push.length, u.push[0].endpoint, u.pushLog.length, u.pushLog[0].id], [8, 'e2', 8, 3]);
 });

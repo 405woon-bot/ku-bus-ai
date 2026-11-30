@@ -3,6 +3,7 @@
 import crypto from 'node:crypto';
 import webpush from 'web-push';
 import { SHARED_ID } from '../../shared/userId.js';
+import { PUSH_MAX } from './store.js';
 
 /** 구독 주소(endpoint) → 화면에 보여 줄 짧은 기기 번호(주소 자체는 화면에 내보내지 않음) */
 export const deviceId = (endpoint) => crypto.createHash('sha256').update(String(endpoint)).digest('hex').slice(0, 10);
@@ -67,10 +68,11 @@ export function createPusher(env = process.env, log = console, { sendImpl } = {}
 }
 
 /**
- * 사용자 기록에 구독 넣기/갱신(같은 주소면 갱신, 새 주소면 추가, 최대 5개). 반환: 이미 알던 구독인지
- * @param {object} u 사용자 기록  @param {object} sub 브라우저 구독(toJSON)  @param {{ device?, standalone?, now: number }} meta
+ * 사용자 기록에 구독 넣기/갱신(같은 주소면 갱신, 새 주소면 추가, 최대 8개 — v2.8.2, 예전 5개). 반환: 이미 알던 구독인지
+ *   v2.8.2 dev: 공유 기록(기기 연결)에 넣을 때 어느 기기의 구독인지(기기 손잡이) — 연결을 끊으면 그 기기 기록으로 돌려놓음
+ * @param {object} u 사용자 기록  @param {object} sub 브라우저 구독(toJSON)  @param {{ device?, standalone?, now: number, dev?: string|null }} meta
  */
-export function upsertSubscription(u, sub, { device, standalone, now }) {
+export function upsertSubscription(u, sub, { device, standalone, now, dev = null }) {
   const i = u.push.findIndex((s) => s.endpoint === sub.endpoint);
   const known = i >= 0;
   const prev = known ? u.push[i] : null;
@@ -78,10 +80,11 @@ export function upsertSubscription(u, sub, { device, standalone, now }) {
     endpoint: sub.endpoint, keys: { p256dh: sub.keys.p256dh, auth: sub.keys.auth }, expirationTime: sub.expirationTime ?? null,
     device: String(device || prev?.device || '').slice(0, 20) || null, standalone: Boolean(standalone ?? prev?.standalone),
     addedAt: prev?.addedAt || now, seenAt: now, ackAt: prev?.ackAt || null, lastOkAt: prev?.lastOkAt || null, lastStatus: prev?.lastStatus ?? null,
+    ...(dev || prev?.dev ? { dev: dev || prev.dev } : {}),
   };
   if (known) u.push.splice(i, 1);
   u.push.push(rec); // 최근에 본 기기가 뒤로(정리할 때 오래된 것부터 빠짐)
-  if (u.push.length > 5) u.push = u.push.slice(-5);
+  if (u.push.length > PUSH_MAX) u.push = u.push.slice(-PUSH_MAX);
   return { known, rec };
 }
 

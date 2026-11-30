@@ -1,7 +1,7 @@
 """미리보기 빌드(frontend/dist-preview/index.html) 회귀 점검 — 서버·API 키·네트워크 없이 열림.
 모든 http 요청을 막은 상태에서 배지 상태 3가지(실시간 연결 · 잠시 끊김 · 실시간 실패)를 휴대폰·PC로 확인합니다.
 실행: cd frontend && npm run build:preview  →  python test/regression_preview.py"""
-import io, re, sys
+import io, json, re, sys
 from pathlib import Path
 from playwright.sync_api import sync_playwright
 from PIL import Image, ImageDraw
@@ -394,6 +394,63 @@ with sync_playwright() as p:
         pg.evaluate("location.hash = '#home'"); pg.wait_for_timeout(300)
         pg.get_by_test_id('depart-undo').click(); pg.get_by_test_id('depart-undo-yes').click(); pg.wait_for_timeout(400)
         check(f'[{label}] v2.7.0 [잘못 눌렀어요] → 출발 기록 지움', pg.get_by_test_id('depart-next').count() == 0)
+        # ── v2.8.2 설정 › 기기 연결(체험판: 같은 화면 · 실제로 연결하지 않음 · 코드는 늘 ABCD-2345 '예시' · 연결된 기기 목록은 '예시 데이터 · 실시간 아님') ──
+        pg.get_by_role('button', name='아이폰 앱' if label == 'iphone13' else 'PC', exact=True).click(); pg.wait_for_timeout(200)
+        pg.evaluate("location.hash = '#settings'"); pg.wait_for_timeout(300)
+        dlk = pg.get_by_test_id('device-link'); dlk.scroll_into_view_if_needed()
+        me_name, me_sub = ('아이폰', '아이폰 · 홈 화면 앱 · 이 기기의 기록을 써요') if label == 'iphone13' else ('PC', 'PC · 브라우저 · 이 기기의 기록을 써요')
+        t0 = flat(dlk.inner_text())
+        check(f'[{label}] v2.8.2 설정 › 기기 연결(처음): 이 기기 · {me_sub} · 연결 안 됨 · 두 단추 · 데이터 · 서버 연결 아래 · 내 데이터 위',
+              dlk.get_attribute('data-state') == 'single' and me_sub in t0 and '연결 안 됨' in t0 and t0.endswith('여기서 코드를 만들어 그 기기에 입력해요. 연결 코드 만들기 코드 입력해서 연결')
+              and pg.evaluate("() => { const s = [...document.querySelectorAll('main section')].map((x) => x.dataset.testid || x.getAttribute('aria-label') || x.querySelector('h2')?.innerText); const i = s.indexOf('device-link'); return s[i - 1] === '데이터 · 서버 연결' && s[i + 1] === 'mydata'; }"), t0)
+        if label == 'iphone13': dlk.screenshot(path=OUT + f'preview_{label}_link_single.png')
+        dlk.get_by_test_id('link-make').click(); pg.wait_for_timeout(1200)
+        t1 = flat(dlk.inner_text())
+        check(f"[{label}] v2.8.2 연결 코드(체험판): ABCD-2345 · '예시' · 남은 시간 · 복사 · 넣는 순서 · 주의 · 코드 취소",
+              dlk.get_attribute('data-state') == 'code' and flat(dlk.get_by_test_id('link-code').inner_text()) == 'ABCD-2345' and '연결 코드 예시' in t1
+              and re.search(r'(10:00|9:5\d) 남음 · 한 번만 쓸 수 있어요', t1) is not None and '설정 › 기기 연결 › [코드 입력해서 연결] 이 코드를 넣어요' in t1 and t1.endswith('코드 취소'), t1)
+        if label == 'iphone13': dlk.screenshot(path=OUT + f'preview_{label}_link_code.png')
+        dlk.get_by_test_id('link-cancel-code').click(); pg.wait_for_timeout(200)
+        dlk.get_by_test_id('link-enter-open').click(); pg.wait_for_timeout(200)
+        li = dlk.get_by_test_id('link-input')
+        li.fill('k7qm 4xp0'); dlk.get_by_test_id('link-check').click(); pg.wait_for_timeout(300)
+        e1 = flat(dlk.get_by_test_id('link-error').inner_text()) if dlk.get_by_test_id('link-error').count() else ''
+        li.fill(''); li.type('abcd 2345'); typed = li.input_value()
+        dlk.get_by_test_id('link-check').click(); pg.wait_for_timeout(300)
+        cd = pg.get_by_role('dialog'); ctx_txt = flat(cd.inner_text()) if cd.count() else ''
+        from_name = '아이패드' if label == 'iphone13' else '아이폰'  # 예시: 이 기기 종류가 아닌 첫 번째 기기가 코드를 만든 기기
+        check(f"[{label}] v2.8.2 코드 입력: 0이 들어가면 형식 안내 · 소문자 · 띄어쓰기 맞춤(ABCD-2345) → 확인 창 '예시 데이터 · 실시간 아님' · {from_name}의 기록과 연결할까요? · 같이 쓸 기록 · 이 기기 기록({me_name}) · 연결하기 · 취소",
+              e1 == '코드는 영문 대문자와 숫자 8자예요.' and typed == 'ABCD-2345' and cd.count() == 1 and ctx_txt.startswith(f'{from_name}의 기록과 연결할까요? 예시 데이터 · 실시간 아님')
+              and f'같이 쓸 기록 · {from_name} 시간표 6과목 · 경로 2호선 → 150 → 1213 마지막 수정 오늘 ' in ctx_txt and f'이 기기 기록 · {me_name} 시간표 ' in ctx_txt
+              and ctx_txt.endswith('K•CARD+ 캡처는 기기마다 따로예요. 연결하기 취소'), f'{e1} | {typed} | {ctx_txt}')
+        if label == 'iphone13': pg.screenshot(path=OUT + f'preview_{label}_link_confirm.png')
+        ov = pg.evaluate('document.documentElement.scrollWidth - document.documentElement.clientWidth')
+        pg.get_by_test_id('link-confirm').click(); pg.wait_for_timeout(400)
+        rows = [flat(x) for x in dlk.get_by_test_id('link-device').all_inner_texts()]
+        t2 = flat(dlk.inner_text())
+        check(f"[{label}] v2.8.2 연결한 뒤(예시): 같은 기록을 쓰는 기기 3대 · '예시 데이터 · 실시간 아님' · 연결됨 · 이 기기 먼저 · 다른 두 기기 [빼기] · 가로 넘침 없음",
+              dlk.get_attribute('data-state') == 'linked' and '같은 기록을 쓰는 기기 3대 서버는 이 기록 하나로 출발 알림을 계산해요 예시 데이터 · 실시간 아님 연결됨' in t2
+              and len(rows) == 3 and rows[0].startswith(f'{"폰" if label == "iphone13" else "PC"} {me_name} 이 기기') and all(r.endswith('빼기') for r in rows[1:]) and ov <= 0
+              and pg.evaluate('document.documentElement.scrollWidth - document.documentElement.clientWidth') <= 0, json.dumps(rows, ensure_ascii=False))
+        if label == 'iphone13': dlk.screenshot(path=OUT + f'preview_{label}_link_linked.png')
+        dlk.get_by_test_id('link-remove').last.click(); pg.wait_for_timeout(200)
+        rs = flat(pg.get_by_role('dialog').inner_text())
+        pg.get_by_test_id('link-remove-sheet-run').click(); pg.wait_for_timeout(300)
+        md0 = pg.get_by_test_id('mydata'); md0.get_by_test_id('delete-all').click(); pg.wait_for_timeout(300)
+        dlt = flat(pg.get_by_test_id('delete-linked').inner_text()) if pg.get_by_test_id('delete-linked').count() else ''
+        pg.get_by_test_id('delete-cancel').click(); pg.wait_for_timeout(200)
+        gone, left2 = ('PC', '아이패드 · 아이폰') if label == 'iphone13' else ('아이패드', '아이폰 · PC')  # 맨 아래 기기를 뺌 · 남은 기기는 연결한 순서대로
+        check(f'[{label}] v2.8.2 빼기 확인({gone}를 뺄까요?) → 2대 · 내 데이터 모두 삭제 창에 연결된 기기 2대({left2}) 문구',
+              rs == f'{gone}를 뺄까요? {gone}는 연결 전 기록으로 돌아가요. 같이 쓰는 시간표 · 경로는 그대로예요. {gone}에 남은 복사본은 {gone}를 다음에 열 때 지워요. 빼기 취소'
+              and dlk.get_by_test_id('link-device').count() == 2
+              and dlt == f'연결된 기기 2대({left2})가 같이 쓰는 기록과, 각 기기의 연결 전 기록이 모두 지워져요. 이 기기만 빼려면 [이 기기 연결 끊기]를 눌러 주세요.', f'{rs} | {dlt}')
+        dlk.get_by_test_id('link-unlink').click(); pg.wait_for_timeout(200)
+        us = flat(pg.get_by_role('dialog').inner_text())
+        pg.get_by_test_id('link-unlink-sheet-run').click(); pg.wait_for_timeout(300)
+        check(f'[{label}] v2.8.2 이 기기 연결 끊기 확인(연결 전 기록 요약) → 처음 화면(연결 안 됨)',
+              us.startswith('이 기기 연결을 끊을까요? 이 기기는 연결 전 기록(시간표 ') and us.endswith('같이 쓰던 기록은 다른 기기에 그대로 있어요. 이 기기의 출발 알림은 다시 켜 주세요. 연결 끊기 취소')
+              and dlk.get_attribute('data-state') == 'single', us)
+        pg.get_by_role('button', name='PC', exact=True).click(); pg.wait_for_timeout(200)
         # ── v2.2.5 설정 › 내 데이터 · 내 데이터 모두 삭제(미리보기: 서버 없이 이 화면의 예시 값만 지움) ──
         pg.evaluate("location.hash = '#settings'"); pg.wait_for_timeout(300)
         md = pg.get_by_test_id('mydata'); md.scroll_into_view_if_needed()

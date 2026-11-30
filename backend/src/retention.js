@@ -8,6 +8,8 @@
 //     · RETENTION_DAYS=0이면 지우기를 끔(기록은 계속) · 30일보다 짧게는 못 정함
 //   · 지우는 것: 서버의 그 사용자 기록 전체(시간표 · 정류장 · 출발지 · 설정 · 알림 구독 · 알림/도착 기록). 휴대폰에 남은 값은 그대로라,
 //     다시 앱을 열면 새 기록으로 시작(화면이 정류장 · 설정을 다시 올려 줌)
+//   · v2.8.2 기기 연결: 공유 기록에 연결된 기기의 기록(연결 전 기록)은 공유 기록의 마지막 사용과 같이 봄 —
+//     알림만 받는 기기도 공유 기록이 쓰이는 동안은 지워지지 않고, 아무 기기도 90일 동안 안 쓰면 공유 기록과 함께 지워짐
 import { SHARED_ID } from '../../shared/userId.js';
 
 export const SEEN_STEP_MS = 12 * 3600_000;
@@ -57,6 +59,14 @@ export function createRetention({ store, env = process.env, clock = () => Date.n
     return n;
   }
 
+  /** v2.8.2 마지막 사용: 연결된 기기의 기록이면 공유 기록의 마지막 사용과 더 늦은 쪽 */
+  function lastSeenOf(id, u) {
+    const own = typeof u.lastSeen === 'number' ? u.lastSeen : NaN;
+    const to = u?.link?.to, s = to ? store.peek(to) : undefined;
+    if (!s || !Array.isArray(s.devices) || !s.devices.some((d) => d.id === id) || typeof s.lastSeen !== 'number') return own;
+    return Number.isFinite(own) ? Math.max(own, s.lastSeen) : s.lastSeen;
+  }
+
   /** 지울 대상: 저장된 사용자 중 lastSeen이 기간보다 오래된 것(오래된 순) */
   function scan(t) {
     const users = [], due = [];
@@ -64,7 +74,7 @@ export function createRetention({ store, env = process.env, clock = () => Date.n
     for (const [id, u] of store.users()) {
       if (!saved(u)) continue;
       users.push(id);
-      const last = typeof u.lastSeen === 'number' ? u.lastSeen : NaN;
+      const last = lastSeenOf(id, u);
       if (!Number.isFinite(last)) { unknown++; continue; }
       if (last > t + DAY_MS) { future++; continue; }            // 시계가 이상한 기록은 건드리지 않음
       if (t - last <= 7 * DAY_MS) active7++;

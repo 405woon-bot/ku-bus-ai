@@ -41,7 +41,8 @@ test("/api/health identity: ID 종류별 개수 · 'demo'로 온 요청 수(헤�
   const { req, close } = await server();
   try {
     let h = (await req('GET', '/api/health', null, undefined)).body.identity;
-    assert.deepEqual(h, { users: { long: 0, short: 0, other: 0 }, demoUser: null, demoHeader: 0, demoHeaderLastAt: null }, '처음: 아무도 없음');
+    // v2.8.2 공유 기록 수(accounts) · 연결된 기기 수(linkedDevices)도 — 개수만
+    assert.deepEqual(h, { users: { long: 0, short: 0, other: 0 }, demoUser: null, demoHeader: 0, demoHeaderLastAt: null, accounts: 0, linkedDevices: 0 }, '처음: 아무도 없음');
     const longs = [0, 1, 2].map(() => newUserId((n) => globalThis.crypto.getRandomValues(new Uint8Array(n))));
     for (const id of longs) await req('GET', '/api/me', null, id);
     await req('GET', '/api/me', null, 'u3k9x2m1p');

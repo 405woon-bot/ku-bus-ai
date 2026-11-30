@@ -50,7 +50,7 @@ test('발송 결과: 성공 · 만료(404/410 → 지울 것) · 그 밖의 실�
   assert.deepEqual(await p.send([sub(1), sub(2)], { title: 'x' }), [sub(2).endpoint], '예전 방식: 만료된 것만');
 });
 
-test('구독 기록: 같은 주소면 갱신(이미 앎) · 새 주소면 추가 · 최대 5개 · 요약에는 주소 · 키가 없음', () => {
+test('구독 기록: 같은 주소면 갱신(이미 앎) · 새 주소면 추가 · 최대 8개(v2.8.2 — 예전 5개) · 요약에는 주소 · 키가 없음', () => {
   assert.equal(validSubscription(sub()), true);
   assert.equal(validSubscription({ endpoint: 'http://x', keys: { p256dh: 'a', auth: 'b' } }), false, 'https만');
   assert.equal(validSubscription({ endpoint: 'https://x' }), false);
@@ -59,8 +59,8 @@ test('구독 기록: 같은 주소면 갱신(이미 앎) · 새 주소면 추가
   u.push[0].ackAt = 1500;
   const again = upsertSubscription(u, sub(1), { now: 2000 });
   assert.deepEqual([again.known, again.rec.addedAt, again.rec.seenAt, again.rec.ackAt, again.rec.device, again.rec.standalone], [true, 1000, 2000, 1500, 'iPhone', true]);
-  for (let i = 2; i <= 7; i++) upsertSubscription(u, sub(i), { now: 3000 + i });
-  assert.equal(u.push.length, 5);
+  for (let i = 2; i <= 10; i++) upsertSubscription(u, sub(i), { now: 3000 + i });
+  assert.deepEqual([u.push.length, u.push[0].endpoint], [8, sub(3).endpoint], '가장 오래된 것부터 빠짐');
   const sum = pushSummary(u, sub(7).endpoint);
   assert.equal(sum.device.id, deviceId(sub(7).endpoint));
   assert.equal(sum.device.id.length, 10);

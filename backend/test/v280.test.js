@@ -52,18 +52,18 @@ test('스케줄러 ①: 알림 구독이 없거나 출발 알림을 끈 기록�
   const sent = await s.tick();
   assert.deepEqual(sent.map((x) => [x.userId, x.types]), [['on', ['depart']]]);
   assert.equal(calls.length, 1, '실시간은 구독이 있고 출발 알림을 켠 기록 하나만');
-  assert.deepEqual(s.status().users, { total: 3, planned: 1, noPush: 1, notifyOff: 1, asleep: 0 });
+  assert.deepEqual(s.status().users, { total: 3, planned: 1, noPush: 1, notifyOff: 1, asleep: 0, linked: 0 });
   assert.deepEqual([store.peek('nopush').fired, store.peek('nopush').pushLog], [{}, []], '보낼 곳 없는 기록에는 알림 기록도 남기지 않음');
   // 구독이 생기면 다음 1분부터 계산 — 이미 지난 출발 알림도 그 기기로 한 번(예전에는 받을 곳 없이 '보냄'으로 적혀 못 받았음)
   store.update('nopush', (u) => { u.push = [SUB('nopush')]; });
   t = at(0, 8, 26);
   assert.deepEqual((await s.tick()).map((x) => x.userId), ['nopush']);
-  assert.deepEqual(s.status().users, { total: 3, planned: 2, noPush: 0, notifyOff: 1, asleep: 0 });
+  assert.deepEqual(s.status().users, { total: 3, planned: 2, noPush: 0, notifyOff: 1, asleep: 0, linked: 0 });
   // health: scheduler.users(개수만) · 쉬기를 안 쓰는 서버면 sleep은 null
   const app = createApp({ store, provider: createMockProvider('jeongneung'), pusher: { enabled: false }, now: () => new Date(t), scheduler: s });
   await withServer(app, async (req) => {
     const h = (await req('GET', '/api/health')).body;
-    assert.deepEqual([h.scheduler.users, h.scheduler.sleep], [{ total: 3, planned: 2, noPush: 0, notifyOff: 1, asleep: 0 }, null]);
+    assert.deepEqual([h.scheduler.users, h.scheduler.sleep], [{ total: 3, planned: 2, noPush: 0, notifyOff: 1, asleep: 0, linked: 0 }, null]);
     assert.ok(!JSON.stringify(h.scheduler).includes('nopush'), '사용자 번호는 싣지 않음');
   });
 });
@@ -251,7 +251,7 @@ test('7일 쉬기 ④: 앱을 7일 넘게 열지 않으면 실시간 · 계산 �
     t = at(0, 8, 25);
     assert.deepEqual(await s.tick(), [], '출발 알림 계산 없음');
     assert.equal(calls.length, 0);
-    assert.deepEqual(s.status().users, { total: 1, planned: 0, noPush: 0, notifyOff: 0, asleep: 1 });
+    assert.deepEqual(s.status().users, { total: 1, planned: 0, noPush: 0, notifyOff: 0, asleep: 1, linked: 0 });
     t = at(0, 8, 26); await s.tick();
     assert.equal(pushes.length, 1, '쉬는 동안 안내 알림은 한 번만');
     const h = (await req('GET', '/api/health')).body;
